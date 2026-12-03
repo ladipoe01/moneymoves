@@ -4,12 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { toPng } from "html-to-image";
 import type { BankStats, CurrencyCode } from "@/lib/types";
-import { CURRENCIES, formatMoney } from "@/lib/types";
+import { formatMoney } from "@/lib/types";
 import type { Review } from "./UploadPanel";
 import { buildSlides } from "./slides";
 import { ShareCard } from "./ShareCard";
 import { ThemeToggle } from "@/lib/theme-mode";
-import { EASE_IN_OUT, EASE_IN_OUT_CSS, BG_FADE_MS, SLIDE_MS } from "@/lib/motion";
+import { EASE_IN_OUT, EASE_IN_OUT_CSS, SLIDE_MS } from "@/lib/motion";
 import {
   SoundtrackEngine,
   moodForPersona,
@@ -30,7 +30,6 @@ export function StoryPlayer({
   year,
   years,
   onYearChange,
-  onCurrencyChange,
   sheets,
   sheetIndex,
   onSheetChange,
@@ -44,7 +43,6 @@ export function StoryPlayer({
   year: number;
   years: number[];
   onYearChange: (y: number) => void;
-  onCurrencyChange: (c: CurrencyCode) => void;
   /** Accounts in the uploaded file (one entry for a single-sheet file). */
   sheets: { name: string; summary: string }[];
   sheetIndex: number;
@@ -55,6 +53,8 @@ export function StoryPlayer({
 }) {
   const slides = useMemo(() => buildSlides(stats), [stats]);
   const [index, setIndex] = useState(0);
+  const [direction, setDirection] = useState(1);
+  const touchStartY = useRef<number | null>(null);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(() => loadMuted());
   const [copied, setCopied] = useState(false);
@@ -71,9 +71,10 @@ export function StoryPlayer({
     (next: number) => {
       // A slide change closes any open detail (the detail lives in its slide).
       setDetailOpen(false);
+      setDirection(next >= index ? 1 : -1);
       setIndex(Math.max(0, Math.min(slides.length - 1, next)));
     },
-    [slides.length],
+    [slides.length, index],
   );
 
   /* Is the soundtrack actually audible? On iOS the context can sit
@@ -339,18 +340,6 @@ export function StoryPlayer({
             ))}
           </select>
         )}
-        <select
-          value={currency}
-          onChange={(e) => onCurrencyChange(e.target.value as CurrencyCode)}
-          aria-label="Currency"
-          className="h-8 shrink-0 cursor-pointer rounded-full border border-white/40 bg-white/10 px-2 font-mono text-[11px] font-bold tracking-wider text-white uppercase outline-none [&>option]:text-black"
-        >
-          {CURRENCIES.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.code}
-            </option>
-          ))}
-        </select>
       </div>
 
       {/* Slide frame. min-h-0 lets this flex child shrink below its
@@ -366,21 +355,45 @@ export function StoryPlayer({
           onPointerDown={() => setPaused(true)}
           onPointerUp={() => setPaused(false)}
           onPointerLeave={() => setPaused(false)}
+          onTouchStart={(e) => { touchStartY.current = e.touches[0]?.clientY ?? null; }}
+          onTouchEnd={(e) => {
+            const start = touchStartY.current;
+            const end = e.changedTouches[0]?.clientY;
+            touchStartY.current = null;
+            if (start === null || end === undefined) return;
+            const delta = end - start;
+            if (delta < -55) goTo(index + 1);
+            else if (delta > 55) goTo(index - 1);
+          }}
         >
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" custom={direction}>
             <motion.div
               key={slide.id}
+              custom={direction}
               className="h-full"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: BG_FADE_MS / 1000, ease: EASE_IN_OUT }}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              variants={{
+                enter: (d: number) => ({ y: d > 0 ? "100%" : "-100%", opacity: 0.7 }),
+                center: { y: 0, opacity: 1 },
+                exit: (d: number) => ({ y: d > 0 ? "-35%" : "35%", opacity: 0 }),
+              }}
+              transition={{ duration: 0.62, ease: EASE_IN_OUT }}
             >
               {slide.render(stats, currency, isSample, {
                 onDetailOpen: setDetailOpen,
               })}
             </motion.div>
           </AnimatePresence>
+          <motion.div
+            aria-hidden
+            className="pointer-events-none absolute top-16 right-7 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/55 bg-white/15 font-display text-lg font-black text-white/85 shadow-lg backdrop-blur-sm"
+            animate={{ x: [0, -24, -10, 18, 0], y: [0, 90, 210, 330, 0], rotate: [0, 90, 180, 270, 360] }}
+            transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
+          >
+            ₦
+          </motion.div>
 
           {/* Tap zones. Hidden while a recipient detail is open, so the
               detail's back button (and the whole detail) owns every tap. */}
@@ -480,7 +493,7 @@ export function StoryPlayer({
           </div>
         ) : (
           <p className="font-mono text-[11px] font-bold tracking-widest uppercase text-white/60">
-            Tap sides to move · hold to pause
+            Swipe up to move · hold to pause
           </p>
         )}
       </div>

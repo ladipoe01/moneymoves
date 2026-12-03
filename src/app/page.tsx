@@ -11,7 +11,7 @@ import type { CurrencyCode } from "@/lib/types";
 
 function Home() {
   const searchParams = useSearchParams();
-  const [currency, setCurrency] = useState<CurrencyCode>("NGN");
+  const currency: CurrencyCode = "NGN";
   const [story, setStory] = useState<{
     sheets: SheetOption[];
     sheetIndex: number;
@@ -75,7 +75,6 @@ function Home() {
           year={story.year}
           years={review.years}
           onYearChange={(y) => setStory((s) => (s ? { ...s, year: y } : s))}
-          onCurrencyChange={setCurrency}
           sheets={story.sheets.map((s) => ({ name: s.name, summary: s.summary }))}
           sheetIndex={story.sheetIndex}
           onSheetChange={(i) =>

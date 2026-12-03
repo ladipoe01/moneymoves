@@ -72,6 +72,27 @@ export function splitCsv(text: string): string[][] {
   let field = "";
   let inQuotes = false;
   const clean = text.replace(/^\uFEFF/, ""); // strip BOM
+  // Bank exports commonly use commas, semicolons or tabs. Pick the
+  // delimiter that appears most consistently outside quoted fields.
+  const candidates = [",", ";", "\t"];
+  const sample = clean.slice(0, 16000).split(/\r\n|\n|\r/).slice(0, 12);
+  const counts = candidates.map((delimiter) => {
+    let total = 0;
+    for (const line of sample) {
+      let quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        if (line[i] === '"') {
+          if (quoted && line[i + 1] === '"') i++;
+          else quoted = !quoted;
+        } else if (!quoted && line[i] === delimiter) {
+          total++;
+        }
+      }
+    }
+    return total;
+  });
+  const best = Math.max(...counts);
+  const delimiter = best > 0 ? candidates[counts.indexOf(best)] : ",";
   for (let i = 0; i < clean.length; i++) {
     const ch = clean[i];
     if (inQuotes) {
@@ -87,7 +108,7 @@ export function splitCsv(text: string): string[][] {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ",") {
+    } else if (ch === delimiter) {
       row.push(field);
       field = "";
     } else if (ch === "\n") {

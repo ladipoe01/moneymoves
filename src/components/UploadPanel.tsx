@@ -157,13 +157,21 @@ export function UploadPanel({
     const name = file.name.toLowerCase();
     const reader = new FileReader();
     if (name.endsWith(".pdf")) {
-      reader.onload = () => handlePdf(reader.result as ArrayBuffer);
+      reader.onload = () => {
+        void handlePdf(reader.result as ArrayBuffer).catch(() =>
+          setError("We couldn't read this PDF. Try exporting it again or use CSV or Excel."),
+        );
+      };
       reader.onerror = () => setError("We couldn't read that file. Try again with another file.");
       reader.readAsArrayBuffer(file);
       return;
     }
     if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
-      reader.onload = () => handleSpreadsheet(reader.result as ArrayBuffer);
+      reader.onload = () => {
+        void handleSpreadsheet(reader.result as ArrayBuffer).catch(() =>
+          setError("We couldn't read this spreadsheet. Check the file and try again."),
+        );
+      };
       reader.onerror = () => setError("We couldn't read that file. Try again with another file.");
       reader.readAsArrayBuffer(file);
       return;
@@ -204,11 +212,9 @@ export function UploadPanel({
                   : "border-black/40 hover:border-[#0D9488] hover:bg-[#0D9488]/5 dark:border-white/40"
               }`}
             >
-              <span className="font-display text-2xl font-black">Drop your statement here</span>
+              <span className="font-display text-2xl font-black">Drop your statement</span>
               <span className="mt-2 text-sm text-black/60 dark:text-white/60">
-                CSV, Excel (.xlsx) or PDF from OPay, PalmPay, GTBank, Access, Zenith, any
-                bank. PalmPay sends a PDF and OPay sends Excel, both work here. Or tap to
-                choose a file.
+                CSV, Excel or PDF · up to 10 MB
               </span>
               <span className="mm-grad-btn mt-3 rounded-full px-4 py-2 font-mono text-xs font-bold tracking-wider text-white uppercase">
                 Choose file
@@ -219,7 +225,10 @@ export function UploadPanel({
               type="file"
               accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/pdf"
               className="hidden"
-              onChange={(e) => handleFile(e.target.files?.[0])}
+              onChange={(e) => {
+                handleFile(e.target.files?.[0]);
+                e.currentTarget.value = "";
+              }}
             />
           </div>
 
