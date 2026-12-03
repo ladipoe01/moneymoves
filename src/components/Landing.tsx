@@ -45,11 +45,8 @@ export function Landing({
         </div>
       )}
 
-      <main className="flex flex-1 flex-col items-center pt-6 pb-16 md:pt-10">
-        <p className="rounded-full border-2 border-black bg-white px-4 py-1.5 font-mono text-[11px] font-bold tracking-[0.2em] uppercase dark:border-white dark:bg-transparent">
-          Your year in banking, wrapped
-        </p>
-        <h1 className="mt-6 max-w-3xl text-center font-display text-[13vw] leading-[0.9] font-black tracking-tighter md:text-8xl">
+      <main className="flex flex-1 flex-col items-center pt-10 pb-16 md:pt-16">
+        <h1 className="max-w-3xl text-center font-display text-[13vw] leading-[0.9] font-black tracking-tighter md:text-8xl">
           YOUR MONEY
           <br />
           <span className="text-[#0E8A52] dark:text-[#2FD07A]">MOVED.</span>
@@ -73,60 +70,13 @@ export function Landing({
           </p>
         </div>
 
-        <div className="mt-8 flex w-full justify-center">
+        <div className="mt-10 flex w-full justify-center">
           <UploadPanel
             currency={currency}
             onCurrencyChange={onCurrencyChange}
             onStoryReady={onStoryReady}
           />
         </div>
-
-        <section className="mt-16 grid w-full gap-4 md:grid-cols-3">
-          {[
-            {
-              n: "01",
-              title: "Drop in your statement",
-              body: "CSV from OPay, PalmPay, GTBank, Access, Zenith or any bank. Or paste the text, or type monthly totals.",
-            },
-            {
-              n: "02",
-              title: "We do the maths, in your browser",
-              body: "Totals, top merchants, busiest month, late nights, weekend splits and a Bank Score. Nothing leaves the device.",
-            },
-            {
-              n: "03",
-              title: "Watch your year, hear it too",
-              body: "A 12-slide story with a soundtrack matched to your persona, then a share link and a poster to keep.",
-            },
-          ].map((s) => (
-            <div
-              key={s.n}
-              className="rounded-3xl border-2 border-black/15 bg-white p-5 dark:border-white/15 dark:bg-white/5"
-            >
-              <p className="font-mono text-xs font-bold tracking-widest text-[#0E8A52] dark:text-[#2FD07A]">
-                {s.n}
-              </p>
-              <h3 className="mt-2 font-display text-xl font-black">{s.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-black/70 dark:text-white/70">
-                {s.body}
-              </p>
-            </div>
-          ))}
-        </section>
-
-        <section className="mt-12 w-full rounded-3xl bg-[#0E8A52] p-6 text-white md:p-8 dark:bg-[#0B5C3A]">
-          <h2 className="font-display text-3xl font-black md:text-4xl">
-            Works with any bank. Real numbers only.
-          </h2>
-          <p className="mt-3 max-w-2xl leading-relaxed text-white/85">
-            MoneyMoves is banking in general, not one bank's advert. If your export has a date, a
-            description and amounts, it works. The demo story is clearly labelled Sample data and
-            uses fictional numbers, so nobody mistakes it for real.
-          </p>
-          <p className="mt-4 font-mono text-xs font-bold tracking-widest uppercase opacity-70">
-            Naira by default · $ € £ also available · Soundtrack synthesised live, no audio files
-          </p>
-        </section>
       </main>
 
       <footer className="flex flex-col items-center justify-between gap-3 border-t-2 border-black/10 py-6 font-mono text-xs font-bold tracking-wider uppercase md:flex-row dark:border-white/10">
@@ -139,7 +89,6 @@ export function Landing({
         >
           github.com/ladipoe01/moneymoves
         </a>
-        <span className="opacity-60">Your statement never leaves your phone</span>
       </footer>
     </div>
   );
