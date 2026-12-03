@@ -35,19 +35,19 @@ export async function GET(req: Request) {
           </span>
           <span style={{ fontSize: 22, letterSpacing: 2, opacity: 0.8 }}>YOUR YEAR IN BANKING</span>
         </div>
-        <div>
-          <div style={{ fontSize: 170, fontWeight: 900, lineHeight: 0.9 }}>
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", fontSize: 170, fontWeight: 900, lineHeight: 0.9 }}>
             {score}
             <span style={{ fontSize: 60 }}>/100</span>
           </div>
-          <div style={{ fontSize: 56, fontWeight: 900, marginTop: 12 }}>{persona}</div>
-          <div style={{ fontSize: 26, opacity: 0.9, marginTop: 8 }}>
+          <div style={{ display: "flex", fontSize: 56, fontWeight: 900, marginTop: 12 }}>{persona}</div>
+          <div style={{ display: "flex", fontSize: 26, opacity: 0.9, marginTop: 8 }}>
             Bank Score{grade ? ` · Grade ${grade}` : ""}
             {totalIn && totalOut ? ` · ${totalIn} in, ${totalOut} out` : ""}
           </div>
         </div>
         <div style={{ fontSize: 22, letterSpacing: 2, opacity: 0.75 }}>
-          MONEYMOVES.VERCEL.APP · © 2026 MONEY MOVES
+          MONEYMOVES-ECRU.VERCEL.APP · © 2026 MONEY MOVES
         </div>
       </div>
     ),

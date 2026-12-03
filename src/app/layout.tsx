@@ -26,7 +26,7 @@ const inter = Inter({
   weight: ["400", "500", "600", "700", "800"],
 });
 
-const SITE_URL = "https://moneymoves.vercel.app";
+const SITE_URL = "https://moneymoves-ecru.vercel.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

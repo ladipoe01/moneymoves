@@ -81,7 +81,7 @@ export const ShareCard = forwardRef<
         <span>GRADE {g.letter}</span>
       </div>
       <div style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 12, letterSpacing: 2, opacity: 0.75 }}>
-        MONEYMOVES.VERCEL.APP · © 2026 MONEY MOVES
+        MONEYMOVES-ECRU.VERCEL.APP · © 2026 MONEY MOVES
       </div>
     </div>
   );
