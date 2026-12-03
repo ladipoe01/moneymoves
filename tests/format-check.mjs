@@ -18,8 +18,12 @@ import { workbookToRows } from "../src/lib/xlsx.ts";
 import { parseStatementPdf } from "../src/lib/pdf.ts";
 import {
   PDF_FIXTURES,
+  buildAmountTypeMultipagePdf,
   buildBlankPdf,
+  buildBrokenDriftPdf,
+  buildBrokenSignPdf,
   buildCorruptPdf,
+  buildWrappedSwapPdf,
 } from "./pdf-fixtures.mjs";
 
 let failures = 0;
@@ -136,6 +140,51 @@ const bad = await parseStatementPdf(
 check("corrupt pdf refused", bad.rows.length, 0);
 check("corrupt pdf flagged", bad.refused, true);
 check("corrupt pdf guides", bad.notes[0].includes("CSV or Excel"), true);
+
+// --- PDF integrity: swapped debit/credit is refused (step rate ~0) ---
+const brokenSign = await buildBrokenSignPdf();
+const badSign = await parseStatementPdf(
+  brokenSign.buffer.slice(brokenSign.byteOffset, brokenSign.byteOffset + brokenSign.byteLength),
+);
+check("broken-sign pdf refused", badSign.rows.length, 0);
+check("broken-sign pdf flagged", badSign.refused, true);
+
+// --- PDF integrity: one far-off balance is refused by the drift backstop ---
+// (its step rate is 0.6, so only the cumulative drift catches it)
+const brokenDrift = await buildBrokenDriftPdf();
+const badDrift = await parseStatementPdf(
+  brokenDrift.buffer.slice(brokenDrift.byteOffset, brokenDrift.byteOffset + brokenDrift.byteLength),
+);
+check("broken-drift pdf refused", badDrift.rows.length, 0);
+check("broken-drift pdf flagged", badDrift.refused, true);
+
+// --- Two-section OPay-shaped PDF: names, both sections, clean narrations ---
+const wrapped = await buildWrappedSwapPdf();
+const wres = await parseStatementPdf(
+  wrapped.buffer.slice(wrapped.byteOffset, wrapped.byteOffset + wrapped.byteLength),
+);
+check("wrapped-swap not refused", wres.refused, undefined);
+check("wrapped-swap sections", (wres.sections ?? []).length, 2);
+check("wrapped-swap wallet name", wres.sections?.[0]?.name, "Wallet Account");
+check("wrapped-swap savings name", wres.sections?.[1]?.name, "Savings Account");
+check("wrapped-swap savings rows", wres.sections?.[1]?.result.rows.length, 3);
+check("wrapped-swap savings in", totals(wres.sections?.[1]?.result.rows ?? []).totalIn, 20100);
+check("wrapped-swap savings out", totals(wres.sections?.[1]?.result.rows ?? []).totalOut, 5000);
+const wLast = wres.rows[wres.rows.length - 1];
+check("wrapped-swap last wallet narration clean", (wLast?.narration ?? "").includes("Period:"), false);
+const wFirst = wres.rows[0];
+check("wrapped-swap wrapped head kept", (wFirst?.narration ?? "").includes("Transfer from Adaeze O."), true);
+check("wrapped-swap wrapped tail kept", (wFirst?.narration ?? "").includes("Adaeze Trf for Customer"), true);
+
+// --- Multi-page Type/Amount PDF: the straddled row's narration reassembles ---
+const multiBytes = await buildAmountTypeMultipagePdf();
+const multi = await parseStatementPdf(
+  multiBytes.buffer.slice(multiBytes.byteOffset, multiBytes.byteOffset + multiBytes.byteLength),
+);
+check("multipage not refused", multi.refused, undefined);
+check("multipage rows", multi.rows.length, 5);
+check("multipage straddle head kept", (multi.rows[2]?.narration ?? "").includes("Longname Person"), true);
+check("multipage straddle tail kept", (multi.rows[2]?.narration ?? "").includes("901****111"), true);
 
 // --- PDF with no text layer is refused with guidance ---
 const blank = await buildBlankPdf();

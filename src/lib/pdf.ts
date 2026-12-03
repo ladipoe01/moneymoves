@@ -24,6 +24,7 @@ import {
   parseDateCell,
   parseStatementRows,
   type ParseResult,
+  type ParsedRow,
 } from "./csv";
 
 interface Cell {
@@ -242,6 +243,15 @@ export function linesToRows(lines: Line[]): string[][] | null {
     if (isHeaderLine(line)) continue;
     // The next section's title block starts here: stop this section.
     if (SECTION_END.test(joined)) break;
+    // Its label line can carry the period on the same line ("Wallet
+    // Account | Period: ..."), which SECTION_END does not match — but
+    // the label sits in the date column, so test that cell directly.
+    // Stopping here keeps the title block out of the last row's
+    // narration (its "Period:" fragment would otherwise be appended).
+    if (dateCol !== -1) {
+      const dateCell = place(line)[dateCol] ?? "";
+      if (ACCOUNT_LABEL.test(dateCell.trim())) break;
+    }
     if (isDateLine(line)) {
       const draft: DraftRow = { page: line.page, y: line.y, row: place(line), frags: [] };
       flushPending(draft);
@@ -275,13 +285,19 @@ export interface PdfSection {
   rows: string[][];
 }
 
-/** Account-type label for a section: the label line above its header
- *  ("Wallet Account", "Savings Account"), else "Account N". */
+/** Account-type label for a section: the label above its header
+ *  ("Wallet Account", "Savings Account"), else "Account N". The label
+ *  often shares its line with the period ("Wallet Account | Period:
+ *  ..."), so each CELL is tested, not the whole joined line. */
+const ACCOUNT_LABEL = /^(wallet|savings|current|domiciliary)\s+account/i;
+
 function sectionName(lines: Line[], headerIdx: number, sectionNo: number): string {
   for (let i = headerIdx - 1; i >= 0; i--) {
     if (isHeaderLine(lines[i])) break;
-    const text = lines[i].cells.map((c) => c.text).join(" ").replace(/\s+/g, " ").trim();
-    if (/^(wallet|savings|current|domiciliary)\s+account$/i.test(text)) return text;
+    for (const cell of lines[i].cells) {
+      const m = cell.text.trim().match(ACCOUNT_LABEL);
+      if (m) return m[0];
+    }
   }
   return `Account ${sectionNo}`;
 }
@@ -305,10 +321,17 @@ export function linesToSections(lines: Line[]): PdfSection[] {
   return sections;
 }
 
-/** Positional fallback when a PDF has no readable header row: the first
- *  cell is the date, the trailing numeric cells are the money columns.
- *  Wrapped narrations are held like in linesToRows — a description's
- *  head sits above its date line, so it must not land on the row above.
+/** Positional fallback when a PDF has no readable header row.
+ *
+ * The columns are inferred from the x positions of cells on date
+ * lines (a column's cells all start at the same x), then each line's
+ * cells are placed into those columns — so a row with an empty debit
+ * or credit cell keeps its other amounts in the right column instead
+ * of shifting left. (Reading cells by position, without placing them,
+ * put the balance in the credit slot and the credit in the debit slot
+ * whenever one side was empty, which is every row.) Wrapped narrations
+ * are held like in linesToRows — a description's head sits above its
+ * date line, so it must not land on the row above.
  */
 function linesToRowsFallback(lines: Line[]): string[][] {
   interface FRow {
@@ -317,6 +340,57 @@ function linesToRowsFallback(lines: Line[]): string[][] {
     y: number;
     parts: Frag[];
   }
+  const isDateLine = (line: Line): boolean =>
+    line.cells.length > 0 && parseDateCell(line.cells[0].text) !== null;
+  const dateLines = lines.filter(isDateLine);
+  if (dateLines.length === 0) return [];
+
+  // Column starts: cluster the x positions of cells on date lines.
+  const xs = dateLines.flatMap((l) => l.cells.map((c) => c.x)).sort((a, b) => a - b);
+  const starts: number[] = [];
+  for (const x of xs) {
+    const last = starts[starts.length - 1];
+    if (last === undefined || x - last > COLUMN_GAP) starts.push(x);
+    // A column's cells start within a point or two of each other; a new
+    // column starts much further right. (starts[] holds each cluster's
+    // first x, so a later cell in the same cluster is within COLUMN_GAP
+    // of the cluster's start only when the cluster is tight — amounts
+    // are left-aligned, so it is.)
+  }
+  const colCount = starts.length;
+  const colOf = (cell: Cell): number => {
+    let col = 0;
+    for (let i = 1; i < colCount; i++) {
+      if (cell.x >= (starts[i - 1] + starts[i]) / 2) col = i;
+    }
+    return col;
+  };
+  /** Cells of one line placed into the inferred columns. */
+  const place = (line: Line): string[] => {
+    const row: string[] = new Array(colCount).fill("");
+    for (const cell of line.cells) {
+      const col = colOf(cell);
+      row[col] = row[col] ? `${row[col]} ${cell.text}` : cell.text;
+    }
+    return row;
+  };
+  // Narration column: the most text-heavy column that is not the date
+  // column (the leftmost cluster). Amount and date columns score zero
+  // because their cells parse as amounts or dates.
+  let narrationCol = -1;
+  let bestText = 0;
+  for (let c = 1; c < colCount; c++) {
+    let text = 0;
+    for (const l of dateLines) {
+      const cell = place(l)[c].trim();
+      if (cell && parseAmountCell(cell) === null && parseDateCell(cell) === null) text++;
+    }
+    if (text > bestText) {
+      bestText = text;
+      narrationCol = c;
+    }
+  }
+
   const built: FRow[] = [];
   let pending: Frag[] = [];
 
@@ -361,23 +435,30 @@ function linesToRowsFallback(lines: Line[]): string[][] {
     const cells = line.cells.map((c) => c.text);
     if (cells.length === 0) continue;
     if (FOOTER_WORDS.test(cells.join(" "))) continue;
-    if (parseDateCell(cells[0])) {
+    if (SECTION_END.test(cells.join(" "))) break;
+    if (isDateLine(line)) {
+      const placed = place(line);
       const row: FRow = {
-        cells,
+        cells: placed,
         page: line.page,
         y: line.y,
-        parts: [{ page: line.page, y: line.y, text: cells[1] ?? "" }],
+        parts: [{ page: line.page, y: line.y, text: narrationCol !== -1 ? placed[narrationCol] ?? "" : "" }],
       };
       flush(row);
       built.push(row);
       continue;
     }
-    if (cells.length === 1) pending.push({ page: line.page, y: line.y, text: cells[0] });
+    if (narrationCol !== -1) {
+      const text = place(line)[narrationCol].trim();
+      if (text) pending.push({ page: line.page, y: line.y, text });
+    }
   }
   flush(null);
   return built.map((r) => {
     const parts = [...r.parts].sort((a, b) => a.page - b.page || b.y - a.y);
-    r.cells[1] = parts.map((p) => p.text.trim()).filter(Boolean).join(" ");
+    if (narrationCol !== -1) {
+      r.cells[narrationCol] = parts.map((p) => p.text.trim()).filter(Boolean).join(" ");
+    }
     return r.cells;
   });
 }
@@ -398,22 +479,106 @@ export type PdfParseResult = ParseResult & {
 };
 
 /**
- * Integrity check for one parsed section: the running balance must move
- * by each row's amount. If it doesn't, the columns were misread —
- * refuse that section, don't guess.
+ * Integrity check for one parsed section: the running balance must
+ * follow the amounts. Two signals, because real statements break the
+ * naive one in two different ways:
+ *
+ *  - Step rate (swap-tolerant): most balance steps should equal the
+ *    row's amount, allowing an ADJACENT pair to be transposed. Banks
+ *    often list a debit before the funding credit that pays for it,
+ *    while the balance column reflects the credit first — so a lone
+ *    step fails, but the pair reconciles. A misread column (debit and
+ *    credit swapped, the wrong column read as balance, a balance
+ *    shifted a row) reconciles almost no steps at all, even in pairs.
+ *    Bar: at least half the rows must reconcile. Measured on real
+ *    files: correct parses score 0.70–1.00, misreads score 0.00–0.01,
+ *    a single wrong balance in a 4-row file scores 0.33.
+ *  - Cumulative drift: the balance must not wander far from what the
+ *    amounts predict, however the rows are ordered. Drift is measured
+ *    from the first balance point, so a displaced row only moves it
+ *    by that row's amount, while a systematic error (a misread large
+ *    amount, a dropped block) moves it by the error. Bar: worst drift
+ *    25% of total volume, final drift 20% — deliberately loose, so a
+ *    small file with one large swapped pair (which can drift 10% on
+ *    its own) is not refused. Measured: correct parses stay under
+ *    4.1% / 4.0% (an OPay savings ledger's internal-pocket gap is the
+ *    worst seen). The step rate above is the primary guard; drift is
+ *    the backstop for gross divergence.
+ *
+ * Either signal failing refuses the section — the numbers did not add
+ * up, so no story is offered. The check is order-tolerant, not
+ * blind: it still refuses genuinely broken PDFs.
  */
 function checkBalance(result: ParseResult, table: string[][]): ParseResult {
   if (!result.map || result.map.balance === -1 || result.rows.length < 3) return result;
-  let checked = 0;
-  let matched = 0;
-  for (let i = 1; i < result.rows.length; i++) {
-    const prev = parseAmountCell(result.rows[i - 1].raw[result.map.balance] ?? "");
-    const cur = parseAmountCell(result.rows[i].raw[result.map.balance] ?? "");
-    if (prev === null || cur === null) continue;
-    checked++;
-    if (Math.abs(cur - prev - result.rows[i].amount) < 0.01) matched++;
+  const rows = result.rows;
+  const map = result.map;
+  const bal = (r: ParsedRow): number | null =>
+    parseAmountCell(r.raw[map.balance] ?? "");
+
+  // Swap-tolerant step rate, counted in rows.
+  let checkedRows = 0;
+  let matchedRows = 0;
+  let i = 1;
+  while (i < rows.length) {
+    const prev = bal(rows[i - 1]);
+    const cur = bal(rows[i]);
+    if (prev === null || cur === null) {
+      i++;
+      continue;
+    }
+    checkedRows++;
+    if (Math.abs(cur - prev - rows[i].amount) < 0.01) {
+      matchedRows++;
+      i++;
+      continue;
+    }
+    // Adjacent transposition: this row carries the post-pair balance
+    // and the next row carries the mid-pair balance.
+    const nxt = rows[i + 1];
+    if (nxt) {
+      const nxtBal = bal(nxt);
+      if (
+        nxtBal !== null &&
+        Math.abs(cur - prev - rows[i].amount - nxt.amount) < 0.01 &&
+        Math.abs(nxtBal - prev - nxt.amount) < 0.01
+      ) {
+        matchedRows += 2;
+        checkedRows++;
+        i += 2;
+        continue;
+      }
+    }
+    i++;
   }
-  if (checked >= 2 && matched / checked < 0.7) {
+  const stepRate = checkedRows === 0 ? 1 : matchedRows / checkedRows;
+
+  // Cumulative drift from the first balance point, as a fraction of
+  // total absolute volume (the file's own scale).
+  let volume = 0;
+  let cum = 0;
+  let baseBal: number | null = null;
+  let baseCum = 0;
+  let maxDrift = 0;
+  let finalDrift = 0;
+  for (const r of rows) {
+    volume += Math.abs(r.amount);
+    cum += r.amount;
+    const b = bal(r);
+    if (b === null) continue;
+    if (baseBal === null) {
+      baseBal = b;
+      baseCum = cum;
+      continue;
+    }
+    const drift = Math.abs(b - baseBal - (cum - baseCum));
+    if (drift > maxDrift) maxDrift = drift;
+    finalDrift = drift;
+  }
+  const maxDriftFrac = volume > 0 ? maxDrift / volume : 0;
+  const finalDriftFrac = volume > 0 ? finalDrift / volume : 0;
+
+  if (checkedRows >= 2 && (stepRate < 0.5 || maxDriftFrac > 0.25 || finalDriftFrac > 0.2)) {
     return {
       rows: [],
       map: null,

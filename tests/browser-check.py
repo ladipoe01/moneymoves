@@ -494,12 +494,94 @@ with sync_playwright() as p:
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
+    # OPay-shaped synthetic PDF: wrapped descriptions, a transposed
+    # pair, two sections — the Wallet story plays straight away.
+    upload_file(page, "/tmp/pdf-probe/wrapped-swap.pdf")
+    wait_story(page)
+    time.sleep(1)
+    check("wrapped-swap pdf story plays", "1 / 13" in page.inner_text("body"))
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Euro-dates layout: dd/mm/yyyy, space separators, $ amounts.
+    upload_file(page, "/tmp/pdf-probe/euro-dates.pdf")
+    wait_story(page)
+    time.sleep(1)
+    check("euro-dates pdf story plays", "1 / 13" in page.inner_text("body"))
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Multi-page Type/Amount PDF: one row straddles the page break.
+    upload_file(page, "/tmp/pdf-probe/amount-type-multipage.pdf")
+    wait_story(page)
+    time.sleep(1)
+    check("amount-type multipage pdf story plays", "1 / 13" in page.inner_text("body"))
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Headerless PDF: columns guessed from the data itself.
+    upload_file(page, "/tmp/pdf-probe/headerless.pdf")
+    wait_story(page)
+    time.sleep(1)
+    check("headerless pdf story plays", "1 / 13" in page.inner_text("body"))
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Friend's real OPay PDF, in place, only when MM_FRIEND_PDF points
+    # at it. The path is never written into the repo: it names a real
+    # person. Only row counts are asserted here — the amounts live in
+    # the handoff, not in the repo. Wallet: 6,015 parsed, 3,409 real,
+    # 2,606 internal set aside. Savings: 3,472 parsed, 14 real.
+    friend_pdf = os.environ.get("MM_FRIEND_PDF")
+    if friend_pdf:
+        upload_file(page, friend_pdf)
+        wait_story(page, timeout=30000)
+        # A 240-page file takes seconds to parse, and the cover can
+        # render before the slide counter does — poll for the counter
+        # instead of asserting it one second after the cover appears.
+        ok = False
+        for _ in range(10):
+            if "1 / 13" in page.inner_text("body"):
+                ok = True
+                break
+            time.sleep(1)
+        check("friend pdf story auto-plays", ok)
+        go_last(page)
+        time.sleep(0.5)
+        open_read_notes(page)
+        body = page.inner_text("body")
+        check("friend wallet read notes rows", "Found 3,409 transactions" in body)
+        check("friend wallet set-aside", "2,606 internal transfers set aside" in body)
+        check("friend sections named", "WALLET ACCOUNT" in body and "SAVINGS ACCOUNT" in body)
+        page.click("button:text-is('Savings Account')")
+        page.wait_for_selector("text=1 / 12", timeout=5000)
+        check("friend savings replays as 12 slides", True)
+        go_last(page)
+        time.sleep(0.5)
+        open_read_notes(page)
+        check("friend savings read notes rows", "Found 14 transactions" in page.inner_text("body"))
+        page.click('button[aria-label="Close story"]')
+        time.sleep(0.3)
+
     # Corrupt PDF: refused with guidance, no story, no crash
     upload_file(page, "/tmp/pdf-probe/corrupt.pdf")
     time.sleep(1.5)
     check("corrupt pdf refused with guidance", "didn't add up" in page.content())
     check("no story after corrupt pdf", "YOUR YEAR" not in page.inner_text("body"))
     check("no crash after corrupt pdf", "MONEYMOVES" in page.content())
+
+    # Broken-sign PDF: debit/credit swapped relative to the balance.
+    upload_file(page, "/tmp/pdf-probe/broken-sign.pdf")
+    time.sleep(1.5)
+    check("broken-sign pdf refused with guidance", "didn't add up" in page.content())
+    check("no story after broken-sign pdf", "YOUR YEAR" not in page.inner_text("body"))
+
+    # Broken-drift PDF: most steps reconcile, one balance is far off.
+    upload_file(page, "/tmp/pdf-probe/broken-drift.pdf")
+    time.sleep(1.5)
+    check("broken-drift pdf refused with guidance", "didn't add up" in page.content())
+    check("no story after broken-drift pdf", "YOUR YEAR" not in page.inner_text("body"))
+    check("no crash after broken pdfs", "MONEYMOVES" in page.content())
 
     # Desktop landing shots
     page.set_viewport_size({"width": 1280, "height": 800})
