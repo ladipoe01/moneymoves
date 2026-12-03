@@ -360,7 +360,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
             <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
               {s.net >= 0
                 ? `You kept ${(s.savingsRate * 100).toFixed(0)}% of everything that came in.`
-                : `You spent ${(Math.abs(s.savingsRate) * 100).toFixed(0)}% more than you earned. Next year tells a different story.`}
+                : `You spent ${(Math.abs(s.savingsRate) * 100).toFixed(0)}% more than came in.`}
             </p>
           </div>
           <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
@@ -439,7 +439,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
                 </span>
               )}
               <BigNumber value={Math.abs(s.biggestSpend.amount)} currency={c} />
-              <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
+              <p className="mt-4 max-w-md line-clamp-2 break-words text-xl leading-snug font-medium text-white/90">
                 on {s.biggestSpend.narration || "one transaction"}.{" "}
                 {s.biggestSpend.date.toLocaleDateString("en-GB", {
                   day: "numeric",
@@ -488,7 +488,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
             </h2>
             <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
               {s.busiestMonth
-                ? `You spent ${formatMoney(s.busiestMonth.out, c)} in ${s.busiestMonth.label}. Your wallet felt that one.`
+                ? `${formatMoney(s.busiestMonth.out, c)} spent in ${s.busiestMonth.label}.`
                 : "No spending months found."}
             </p>
             <div className="mt-6 flex h-20 items-end gap-1.5">
@@ -523,7 +523,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
           <Ghost>FAVE</Ghost>
           <div className="flex items-center justify-between">
-            <Kicker>08 · Most frequent merchant</Kicker>
+            <Kicker>08 · Top merchant</Kicker>
             {isSample && <SampleBadge />}
           </div>
           {s.topMerchant ? (
@@ -532,7 +532,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
                 {s.topMerchant.name}
               </h2>
               <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
-                {s.topMerchant.count} times, {formatMoney(s.topMerchant.total, c)} in total.{" "}
+                {s.topMerchant.count} visits · {formatMoney(s.topMerchant.total, c)} total.{" "}
                 {recipientLine(s.topMerchant.count)}
               </p>
             </div>
@@ -567,7 +567,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
               </h2>
               <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
                 {formatMoney(s.topContact.total, c)} sent in {s.topContact.count} transfer
-                {s.topContact.count === 1 ? "" : "s"}. Everybody has a plug, and yours has a name.
+                {s.topContact.count === 1 ? "" : "s"}. Your go-to person.
               </p>
             </div>
           ) : (
@@ -577,7 +577,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
             />
           )}
           <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
-            Most money sent to one person
+            Most sent to one person
           </p>
         </div>
       ),
@@ -659,7 +659,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
               <p className="text-lg leading-snug font-medium text-white/90">
                 {s.weekendShare > 0.45
                   ? "Your money waits for Saturday."
-                  : "Weekdays do most of the spending. The weekend is just the victory lap."}
+                  : "Weekdays carry most of the spending."}
               </p>
             </div>
           )}
