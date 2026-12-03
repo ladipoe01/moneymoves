@@ -522,10 +522,10 @@ export async function parseStatementPdf(data: ArrayBuffer): Promise<PdfParseResu
   const best =
     good.length > 0
       ? [...good].sort((a, b) => b.result.rows.length - a.result.rows.length)[0]
-      : [...parsed].sort((a, b) => b.rows.length - a.rows.length)[0];
+      : [...parsed].sort((a, b) => b.result.rows.length - a.result.rows.length)[0];
   return {
     ...best.result,
-    tableRows: best.rows,
+    tableRows: best.result.tableRows,
     sections: parsed,
     notes: best.result.refused
       ? best.result.notes
