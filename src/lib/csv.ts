@@ -74,8 +74,8 @@ export function splitCsv(text: string): string[][] {
   const clean = text.replace(/^\uFEFF/, ""); // strip BOM
   // Bank exports commonly use commas, semicolons or tabs. Pick the
   // delimiter that appears most consistently outside quoted fields.
-  const candidates = [",", ";", "\\t"];
-  const sample = clean.slice(0, 16000).split(/\\r?\\n/).slice(0, 12);
+  const candidates = [",", ";", "\t"];
+  const sample = clean.slice(0, 16000).split(/\r?\n/).slice(0, 12);
   const counts = candidates.map((delimiter) => {
     let total = 0;
     for (const line of sample) {
