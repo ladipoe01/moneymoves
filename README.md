@@ -8,9 +8,9 @@ weekend vs weekday, and a Bank Score (0–100) with a persona.
 
 ## The point: real data, not fabricated numbers
 
-The demo story is **clearly labelled "Sample data"** and uses fictional
-numbers. Your real story comes from **your own statement**, parsed entirely
-in the browser:
+Your real story comes from **your own statement**, parsed entirely
+in the browser. Upload is the only way in: there is no demo story, no
+paste box, no manual totals.
 
 - The file is read with `FileReader` and parsed by `src/lib/csv.ts` in the
   page. There is **no upload endpoint** (`grep -r "api/upload"` finds
@@ -19,7 +19,6 @@ in the browser:
   across Nigerian bank export formats, handles `dd/mm/yyyy` and
   `yyyy-mm-dd` dates, `₦` symbols and comma thousand separators. If
   auto-detect fails, a manual column-map step lets you pick the columns.
-- Fallback: paste CSV text, or enter monthly totals by hand.
 - Naira (₦) default, with $ / € / £ selector. Year filter for the
   statement's year.
 
@@ -76,8 +75,9 @@ npm run build
 
 ## Verify the sample numbers
 
-`tests/sample-check.mjs` parses the fictional sample CSV with the real
-parser and checks the story totals by hand:
+The fictional sample CSV (`src/lib/sample.ts`) is a test fixture only —
+it is no longer reachable from the page. `tests/sample-check.mjs` parses
+it with the real parser and checks the story totals by hand:
 
 - 26 rows · ₦2,800,000 in · ₦778,400 out · ₦2,021,600 net · biggest spend
   ₦142,000 (Jumia) · busiest month March (₦343,700 out)

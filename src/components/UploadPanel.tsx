@@ -3,13 +3,12 @@
 import { useRef, useState } from "react";
 import type { ColumnMap } from "@/lib/csv";
 import { parseStatementCsv, csvHeaders } from "@/lib/csv";
-import { computeStats, computeStatsFromMonthly, yearsInTxns } from "@/lib/stats";
+import { computeStats, yearsInTxns } from "@/lib/stats";
 import type { BankStats, CurrencyCode, Txn } from "@/lib/types";
-import { CURRENCIES, MONTH_SHORT } from "@/lib/types";
-import { SAMPLE_CSV } from "@/lib/sample";
+import { CURRENCIES } from "@/lib/types";
 
 /**
- * Statement input. Three ways in, one promise: the file is read with
+ * Statement input. One way in: upload the CSV file. It is read with
  * FileReader and parsed right here in the browser. No upload, no server,
  * no /api endpoint — the statement never leaves the phone.
  */
@@ -22,7 +21,6 @@ export function UploadPanel({
   onCurrencyChange: (c: CurrencyCode) => void;
   onStoryReady: (args: { stats: BankStats; txns: Txn[] | null; year: number; isSample: boolean }) => void;
 }) {
-  const [tab, setTab] = useState<"upload" | "paste" | "monthly">("upload");
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<{
@@ -33,11 +31,6 @@ export function UploadPanel({
     rowCount: number;
   } | null>(null);
   const [mapStep, setMapStep] = useState<{ text: string; headers: string[] } | null>(null);
-  const [pasteText, setPasteText] = useState("");
-  const [monthly, setMonthly] = useState<{ in: string; out: string }[]>(
-    Array.from({ length: 12 }, () => ({ in: "", out: "" })),
-  );
-  const [monthlyYear, setMonthlyYear] = useState(2026);
   const fileRef = useRef<HTMLInputElement>(null);
 
   function handleText(text: string) {
@@ -80,7 +73,7 @@ export function UploadPanel({
     }
     const reader = new FileReader();
     reader.onload = () => handleText(String(reader.result ?? ""));
-    reader.onerror = () => setError("We couldn't read that file. Try again or paste the text instead.");
+    reader.onerror = () => setError("We couldn't read that file. Try again with another file.");
     reader.readAsText(file);
   }
 
@@ -90,179 +83,47 @@ export function UploadPanel({
     onStoryReady({ stats, txns: review.txns, year: review.year, isSample: false });
   }
 
-  function playMonthly() {
-    const rows = monthly.map((m, i) => ({
-      month: i,
-      in: parseFloat(m.in.replace(/,/g, "")) || 0,
-      out: parseFloat(m.out.replace(/,/g, "")) || 0,
-    }));
-    if (rows.every((r) => r.in === 0 && r.out === 0)) {
-      setError("Enter at least one month's money in or out.");
-      return;
-    }
-    setError(null);
-    const stats = computeStatsFromMonthly(rows, monthlyYear, currency);
-    onStoryReady({ stats, txns: null, year: monthlyYear, isSample: false });
-  }
-
-  function playSample() {
-    const result = parseStatementCsv(SAMPLE_CSV);
-    const txns: Txn[] = result.rows.map((r) => ({
-      date: r.date,
-      narration: r.narration,
-      amount: r.amount,
-      direction: r.amount >= 0 ? "in" : "out",
-      hour: r.hour,
-      category: "",
-      merchant: null,
-    }));
-    const stats = computeStats(txns, 2026, currency);
-    onStoryReady({ stats, txns, year: 2026, isSample: true });
-  }
-
   return (
     <div className="w-full max-w-2xl">
       <div className="overflow-hidden rounded-3xl border-2 border-black bg-white shadow-[6px_6px_0_#0E8A52] dark:border-white dark:bg-[#0D1F16] dark:shadow-[6px_6px_0_#2FD07A]">
-        {/* Tabs */}
-        <div className="flex border-b-2 border-black dark:border-white/20">
-          {(
-            [
-              ["upload", "Upload CSV"],
-              ["paste", "Paste CSV"],
-              ["monthly", "Monthly totals"],
-            ] as const
-          ).map(([key, label]) => (
+        <div className="p-5 md:p-6">
+          <div>
             <button
-              key={key}
-              onClick={() => {
-                setTab(key);
-                setError(null);
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
               }}
-              className={`flex-1 px-3 py-3 font-mono text-xs font-bold tracking-wider uppercase transition ${
-                tab === key
-                  ? "bg-[#0E8A52] text-white"
-                  : "text-[#122019] hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                handleFile(e.dataTransfer.files?.[0]);
+              }}
+              className={`flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-10 text-center transition ${
+                dragOver
+                  ? "border-[#0E8A52] bg-[#0E8A52]/10"
+                  : "border-black/40 hover:border-[#0E8A52] hover:bg-[#0E8A52]/5 dark:border-white/40"
               }`}
             >
-              {label}
+              <span className="font-display text-2xl font-black">Drop your statement here</span>
+              <span className="mt-2 text-sm text-black/60 dark:text-white/60">
+                CSV export from OPay, PalmPay, GTBank, Access, Zenith, any bank. Or tap to
+                choose a file.
+              </span>
+              <span className="mm-grad mt-3 rounded-full px-4 py-2 font-mono text-xs font-bold tracking-wider text-white uppercase">
+                Choose file
+              </span>
             </button>
-          ))}
-        </div>
-
-        <div className="p-5 md:p-6">
-          {tab === "upload" && (
-            <div>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOver(true);
-                }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  handleFile(e.dataTransfer.files?.[0]);
-                }}
-                className={`flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-10 text-center transition ${
-                  dragOver
-                    ? "border-[#0E8A52] bg-[#0E8A52]/10"
-                    : "border-black/40 hover:border-[#0E8A52] hover:bg-[#0E8A52]/5 dark:border-white/40"
-                }`}
-              >
-                <span className="font-display text-2xl font-black">Drop your statement here</span>
-                <span className="mt-2 text-sm text-black/60 dark:text-white/60">
-                  CSV export from OPay, PalmPay, GTBank, Access, Zenith, any bank. Or tap to
-                  choose a file.
-                </span>
-                <span className="mt-3 rounded-full bg-[#0E8A52] px-4 py-2 font-mono text-xs font-bold tracking-wider text-white uppercase">
-                  Choose file
-                </span>
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".csv,.txt,text/csv"
-                className="hidden"
-                onChange={(e) => handleFile(e.target.files?.[0])}
-              />
-            </div>
-          )}
-
-          {tab === "paste" && (
-            <div>
-              <textarea
-                value={pasteText}
-                onChange={(e) => setPasteText(e.target.value)}
-                rows={7}
-                placeholder={"Date,Description,Debit,Credit\n05/01/2026,Salary, ,850000\n..."}
-                className="w-full rounded-2xl border-2 border-black/30 bg-transparent p-3 font-mono text-sm outline-none focus:border-[#0E8A52] dark:border-white/30"
-              />
-              <button
-                onClick={() => handleText(pasteText)}
-                className="mt-3 w-full rounded-full bg-[#0E8A52] py-3 font-mono text-sm font-bold tracking-wider text-white uppercase transition active:scale-[0.98]"
-              >
-                Parse pasted statement
-              </button>
-            </div>
-          )}
-
-          {tab === "monthly" && (
-            <div>
-              <p className="text-sm text-black/70 dark:text-white/70">
-                No statement handy? Enter each month's money in and out and we will build a
-                shorter story from that. Detail slides (categories, merchants, late nights) stay
-                locked until you upload a statement.
-              </p>
-              <div className="mt-4 flex items-center gap-3">
-                <label className="font-mono text-xs font-bold tracking-wider uppercase">
-                  Year
-                </label>
-                <input
-                  type="number"
-                  value={monthlyYear}
-                  onChange={(e) => setMonthlyYear(parseInt(e.target.value) || 2026)}
-                  className="w-24 rounded-lg border-2 border-black/30 bg-transparent px-2 py-1 font-mono text-sm outline-none focus:border-[#0E8A52] dark:border-white/30"
-                />
-              </div>
-              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {monthly.map((m, i) => (
-                  <div key={i} className="flex items-center gap-2 rounded-xl border border-black/15 p-2 dark:border-white/15">
-                    <span className="w-8 font-mono text-xs font-bold">{MONTH_SHORT[i]}</span>
-                    <input
-                      inputMode="decimal"
-                      placeholder="In"
-                      value={m.in}
-                      onChange={(e) => {
-                        const next = [...monthly];
-                        next[i] = { ...next[i], in: e.target.value };
-                        setMonthly(next);
-                      }}
-                      className="w-full min-w-0 rounded-md border border-black/20 bg-transparent px-2 py-1 font-mono text-sm outline-none focus:border-[#0E8A52] dark:border-white/20"
-                    />
-                    <input
-                      inputMode="decimal"
-                      placeholder="Out"
-                      value={m.out}
-                      onChange={(e) => {
-                        const next = [...monthly];
-                        next[i] = { ...next[i], out: e.target.value };
-                        setMonthly(next);
-                      }}
-                      className="w-full min-w-0 rounded-md border border-black/20 bg-transparent px-2 py-1 font-mono text-sm outline-none focus:border-[#0E8A52] dark:border-white/20"
-                    />
-                  </div>
-                ))}
-              </div>
-              <button
-                onClick={playMonthly}
-                className="mt-4 w-full rounded-full bg-[#0E8A52] py-3 font-mono text-sm font-bold tracking-wider text-white uppercase transition active:scale-[0.98]"
-              >
-                Build my story from totals
-              </button>
-            </div>
-          )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".csv,.txt,text/csv"
+              className="hidden"
+              onChange={(e) => handleFile(e.target.files?.[0])}
+            />
+          </div>
 
           {/* Error */}
           {error && (
@@ -345,7 +206,7 @@ export function UploadPanel({
               </div>
               <button
                 onClick={playReview}
-                className="mt-4 w-full rounded-full bg-black py-3 font-mono text-sm font-bold tracking-wider text-white uppercase transition active:scale-[0.98] dark:bg-white dark:text-black"
+                className="mm-grad mt-4 w-full rounded-full py-3 font-mono text-sm font-bold tracking-wider text-white uppercase transition active:scale-[0.98]"
               >
                 Play my {review.year} story
               </button>
@@ -359,14 +220,6 @@ export function UploadPanel({
           )}
         </div>
       </div>
-
-      {/* Sample demo, clearly labelled */}
-      <button
-        onClick={playSample}
-        className="mt-4 w-full rounded-full border-2 border-black bg-white px-4 py-3 font-mono text-sm font-bold tracking-wider uppercase transition hover:bg-black hover:text-white active:scale-[0.98] dark:border-white dark:bg-transparent dark:hover:bg-white dark:hover:text-black"
-      >
-        See a sample story — Sample data, fictional numbers
-      </button>
     </div>
   );
 }

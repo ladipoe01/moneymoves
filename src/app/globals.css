@@ -12,15 +12,21 @@
 
 :root {
   color-scheme: light;
+  /* MoneyMoves gradient: bright mint -> emerald -> deep green, warm gold edge.
+     The brief asks for gradient colours; one system, used only where the
+     brief names it: the upload CTA, the title highlight, the privacy-box
+     border, the footer wordmark. */
+  --mm-grad: linear-gradient(115deg, #2fd07a 0%, #0e8a52 48%, #0b6b3f 78%, #c9a227 100%);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
+  --mm-grad: linear-gradient(115deg, #2fd07a 0%, #14a468 48%, #0e8a52 78%, #c9a227 100%);
 }
 
 html,
 body {
-  background: #f1f5ee;
+  background: #ffffff;
   color: #122019;
 }
 
@@ -45,6 +51,19 @@ body {
 ::selection {
   background: #0e8a52;
   color: #ffffff;
+}
+
+/* Gradient utilities — the one gradient system, applied only to the
+   brief-named accents (upload CTA, title highlight, privacy border,
+   footer wordmark). */
+.mm-grad {
+  background-image: var(--mm-grad);
+}
+.mm-grad-text {
+  background-image: var(--mm-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 /* Film grain overlay, same on every slide */

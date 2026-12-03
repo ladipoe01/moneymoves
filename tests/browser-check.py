@@ -1,11 +1,14 @@
 """Browser verification for MoneyMoves.
-Firefox (390px mobile + desktop): landing, themes, parsing, story content,
-screenshots. Chromium (localhost only): audio — headless Firefox cannot
-resume an AudioContext at all (no audio backend), while Chromium runs it.
-Screenshots go to tests/shots/.
+Firefox (390px mobile + desktop): landing, themes, upload-only flow, story
+content, screenshots. Chromium (localhost only): audio — headless Firefox
+cannot resume an AudioContext at all (no audio backend), while Chromium
+runs it. Screenshots go to tests/shots/.
+Upload is the only way in: every story flow here uses set_input_files on
+the hidden file input. The sample CSV fixture (src/lib/sample.ts) is read
+from source as test data only — there is no sample button on the page.
 Run: ~/workspace/shot-venv/bin/python tests/browser-check.py
 """
-import time, pathlib, sys
+import re, tempfile, pathlib, time, sys
 from playwright.sync_api import sync_playwright
 
 BASE = "http://localhost:3101"
@@ -17,6 +20,16 @@ def check(name, ok, detail=""):
     results.append((name, ok, detail))
     print(f"{'PASS' if ok else 'FAIL'}  {name} {detail}")
 
+def tmp_csv(text):
+    f = tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False)
+    f.write(text)
+    f.close()
+    return f.name
+
+# Sample fixture straight from source (test data only, never shown on page).
+SAMPLE_TS = pathlib.Path(__file__).parent.parent / "src" / "lib" / "sample.ts"
+SAMPLE_CSV = re.search(r"SAMPLE_CSV = `(.*?)`;", SAMPLE_TS.read_text(), re.S).group(1)
+
 BIG_SPENDER_CSV = """Date,Description,Debit,Credit
 05/01/2026 09:12,Salary,,500000
 06/01/2026 23:40,JUMIA ORDER,420000,
@@ -24,6 +37,9 @@ BIG_SPENDER_CSV = """Date,Description,Debit,Credit
 08/01/2026 12:00,Transfer to Adaeze Okafor,95000,
 09/01/2026 20:00,SHOPRITE LEKKI,120000,
 """
+
+def upload(page, csv_text):
+    page.set_input_files("input[type=file]", tmp_csv(csv_text))
 
 def next_slide(page):
     page.click('button[aria-label="Next slide"]')
@@ -36,7 +52,15 @@ with sync_playwright() as p:
     page.goto(BASE, wait_until="networkidle")
     check("landing loads", "MONEYMOVES" in page.content())
     check("privacy line present", "never leaves your phone" in page.content().lower())
-    check("sample labelled on landing", "Sample data" in page.content())
+    check("no sample entry on landing", "See a sample story" not in page.content()
+          and "Sample data" not in page.content())
+    check("no paste tab", "Paste CSV" not in page.content())
+    check("no monthly totals tab", "Monthly totals" not in page.content())
+    check("light background is white",
+          page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)")
+    check("upload CTA has gradient",
+          "linear-gradient" in page.evaluate(
+              "getComputedStyle([...document.querySelectorAll('span')].find(s => s.textContent.trim() === 'Choose file')).backgroundImage"))
     page.screenshot(path=str(SHOTS / "landing-light-390.png"))
 
     page.click('button[aria-label="Switch to dark mode"]')
@@ -46,13 +70,16 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "landing-dark-390.png"))
     page.click('button[aria-label="Switch to light mode"]')
 
-    page.click("text=See a sample story")
+    # Sample fixture via upload: totals must match the hand-checked values
+    upload(page, SAMPLE_CSV)
+    page.wait_for_selector("text=Found 26 transactions", timeout=5000)
+    page.click("text=Play my 2026 story")
     page.wait_for_selector("text=YOUR YEAR", timeout=5000)
     time.sleep(1)
-    check("sample persona", page.evaluate("window.__mmPersona") == "The Saver",
+    check("uploaded persona", page.evaluate("window.__mmPersona") == "The Saver",
           page.evaluate("window.__mmPersona || ''"))
-    check("sample mood is chill", page.evaluate("window.__mmMood") == "chill")
-    check("sample badge on story", "Sample data" in page.content())
+    check("uploaded mood is chill", page.evaluate("window.__mmMood") == "chill")
+    check("no sample badge on uploaded story", "Sample data" not in page.content())
     page.screenshot(path=str(SHOTS / "story-cover-light-390.png"))
     for _ in range(5):
         next_slide(page)
@@ -64,10 +91,8 @@ with sync_playwright() as p:
     time.sleep(0.3)
     check("back on landing", "MONEYMOVES" in page.content())
 
-    # Big spender via paste: different persona AND different mood
-    page.click("text=Paste CSV")
-    page.fill("textarea", BIG_SPENDER_CSV)
-    page.click("text=Parse pasted statement")
+    # Big spender via upload: different persona AND different mood
+    upload(page, BIG_SPENDER_CSV)
     page.wait_for_selector("text=Found 5 transactions", timeout=5000)
     page.click("text=Play my 2026 story")
     page.wait_for_selector("text=YOUR YEAR", timeout=5000)
@@ -81,38 +106,29 @@ with sync_playwright() as p:
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
-    # Invalid CSV: friendly manual-map step, no crash
-    page.click("text=Paste CSV")
-    page.fill("textarea", "hello,world\nfoo,bar\n")
-    page.click("text=Parse pasted statement")
+    # Invalid CSV via upload: friendly manual-map step, no crash
+    upload(page, "hello,world\nfoo,bar\n")
     time.sleep(0.5)
     check("invalid file offers column map", "which column is which" in page.content().lower())
     check("no crash after invalid file", "MONEYMOVES" in page.content())
 
-    # Monthly totals fallback
-    page.click("text=Monthly totals")
-    page.fill("input[placeholder='In'] >> nth=0", "500000")
-    page.fill("input[placeholder='Out'] >> nth=0", "300000")
-    page.click("text=Build my story from totals")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
-    next_slide(page)
-    time.sleep(1.5)
-    check("monthly story plays", "500,000" in page.inner_text("body"))
-    page.screenshot(path=str(SHOTS / "story-monthly-390.png"))
-    page.click('button[aria-label="Close story"]')
-
-    # Desktop landing shot
+    # Desktop landing shots
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(BASE, wait_until="networkidle")
     time.sleep(0.5)
     page.screenshot(path=str(SHOTS / "landing-light-1280.png"), full_page=True)
+    page.click('button[aria-label="Switch to dark mode"]')
+    time.sleep(0.4)
+    page.screenshot(path=str(SHOTS / "landing-dark-1280.png"), full_page=True)
     browser.close()
 
     # ---------------- Chromium: audio actually runs ----------------
     browser = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.goto(BASE, wait_until="networkidle")
-    page.click("text=See a sample story")
+    upload(page, SAMPLE_CSV)
+    page.wait_for_selector("text=Found 26 transactions", timeout=5000)
+    page.click("text=Play my 2026 story")
     page.wait_for_selector("text=YOUR YEAR", timeout=5000)
     time.sleep(1.5)
     check("audio context running", page.evaluate("window.__mmEngine.state()") == "running",
@@ -134,9 +150,7 @@ with sync_playwright() as p:
     time.sleep(0.5)
     check("audio stopped on close", page.evaluate("window.__mmEngine.state()") == "closed")
     # big spender in Chromium: driving mood, faster tempo => bars tick faster
-    page.click("text=Paste CSV")
-    page.fill("textarea", BIG_SPENDER_CSV)
-    page.click("text=Parse pasted statement")
+    upload(page, BIG_SPENDER_CSV)
     page.wait_for_selector("text=Found 5 transactions", timeout=5000)
     page.click("text=Play my 2026 story")
     page.wait_for_selector("text=YOUR YEAR", timeout=5000)
