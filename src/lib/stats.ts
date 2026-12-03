@@ -364,11 +364,12 @@ export function computeStats(
         const key = recipient.toLowerCase();
         let entry = recipMap.get(key);
         if (!entry) {
-          entry = { stat: { name: recipient, total: 0, count: 0 }, firstSeen: recipMap.size };
+          entry = { stat: { name: recipient, total: 0, count: 0, biggest: 0 }, firstSeen: recipMap.size };
           recipMap.set(key, entry);
         }
         entry.stat.total += out;
         entry.stat.count++;
+        if (out > entry.stat.biggest) entry.stat.biggest = out;
       }
       if (!biggestSpend || out > Math.abs(biggestSpend.amount)) biggestSpend = t;
     }

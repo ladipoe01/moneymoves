@@ -120,6 +120,31 @@ export function UploadPanel({
   async function handlePdf(data: ArrayBuffer) {
     const { parseStatementPdf } = await import("@/lib/pdf");
     const result = await parseStatementPdf(data);
+    const sections = result.sections ?? [];
+    if (sections.length > 1) {
+      // A PDF holding several accounts (a wallet and a savings ledger,
+      // for example): parse each, offer each that has a story, largest
+      // first — the same account switcher as a multi-sheet workbook.
+      const options: SheetOption[] = [];
+      for (const section of sections) {
+        if (section.result.rows.length === 0) continue;
+        const review = buildReview(section.result);
+        if (review.txns.length === 0) continue;
+        options.push({ name: section.name, review, summary: sheetSummary(section.result) });
+      }
+      if (options.length > 0) {
+        options.sort((a, b) => b.review.rawRowCount - a.review.rawRowCount);
+        playNow(options, 0);
+        return;
+      }
+      // No section parsed: fall back to the manual-map offer on the
+      // largest section, exactly as a single-section file would.
+      const largest = [...sections].sort(
+        (a, b) => (b.result.tableRows?.length ?? 0) - (a.result.tableRows?.length ?? 0),
+      )[0];
+      handleResult(largest ? largest.result : result, largest?.result.tableRows ?? []);
+      return;
+    }
     handleResult(result, result.tableRows ?? []);
   }
 

@@ -66,11 +66,13 @@ export interface ContactStat {
   count: number;
 }
 
-/** One recipient of "Transfer to" spending: total sent + transfer count. */
+/** One recipient of "Transfer to" spending: total sent, transfer count,
+ *  and the biggest single transfer to them. */
 export interface RecipientStat {
   name: string;
   total: number;
   count: number;
+  biggest: number;
 }
 
 export interface MonthStat {

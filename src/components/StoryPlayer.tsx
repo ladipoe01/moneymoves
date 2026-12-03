@@ -59,6 +59,7 @@ export function StoryPlayer({
   const [muted, setMuted] = useState(() => loadMuted());
   const [copied, setCopied] = useState(false);
   const [readOpen, setReadOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [audioSuspended, setAudioSuspended] = useState(false);
   const [posterState, setPosterState] = useState<"idle" | "working" | "done" | "error">("idle");
   const posterRef = useRef<HTMLDivElement>(null);
@@ -68,6 +69,8 @@ export function StoryPlayer({
 
   const goTo = useCallback(
     (next: number) => {
+      // A slide change closes any open detail (the detail lives in its slide).
+      setDetailOpen(false);
       setIndex(Math.max(0, Math.min(slides.length - 1, next)));
     },
     [slides.length],
@@ -154,19 +157,22 @@ export function StoryPlayer({
     });
   }, [checkAudio]);
 
-  /* Auto-advance, paused while held. */
+  /* Auto-advance, paused while held or while a recipient detail is open. */
   useEffect(() => {
-    if (paused || isLast) return;
+    if (paused || detailOpen || isLast) return;
     const t = setTimeout(() => goTo(index + 1), SLIDE_MS);
     return () => clearTimeout(t);
-  }, [index, paused, isLast, goTo]);
+  }, [index, paused, detailOpen, isLast, goTo]);
 
-  /* Keyboard navigation. */
+  /* Keyboard navigation. Escape closes an open detail first, then the story. */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight") goTo(index + 1);
       if (e.key === "ArrowLeft") goTo(index - 1);
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (detailOpen) setDetailOpen(false);
+        else onClose();
+      }
       if (e.key === " ") {
         e.preventDefault();
         setPaused((p) => !p);
@@ -174,7 +180,7 @@ export function StoryPlayer({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, goTo, onClose]);
+  }, [index, detailOpen, goTo, onClose]);
 
   const shareUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
@@ -236,7 +242,7 @@ export function StoryPlayer({
                     className="mm-progress-fill h-full bg-white"
                     style={{
                       animationDuration: `${SLIDE_MS}ms`,
-                      animationPlayState: paused ? "paused" : "running",
+                      animationPlayState: paused || detailOpen ? "paused" : "running",
                     }}
                   />
                 )}
@@ -362,21 +368,28 @@ export function StoryPlayer({
               exit={{ opacity: 0 }}
               transition={{ duration: BG_FADE_MS / 1000, ease: EASE_IN_OUT }}
             >
-              {slide.render(stats, currency, isSample)}
+              {slide.render(stats, currency, isSample, {
+                onDetailOpen: setDetailOpen,
+              })}
             </motion.div>
           </AnimatePresence>
 
-          {/* Tap zones */}
-          <button
-            aria-label="Previous slide"
-            onClick={() => goTo(index - 1)}
-            className="absolute top-0 left-0 h-full w-1/4 cursor-w-resize"
-          />
-          <button
-            aria-label="Next slide"
-            onClick={() => goTo(index + 1)}
-            className="absolute top-0 right-0 h-full w-1/4 cursor-e-resize"
-          />
+          {/* Tap zones. Hidden while a recipient detail is open, so the
+              detail's back button (and the whole detail) owns every tap. */}
+          {!detailOpen && (
+            <>
+              <button
+                aria-label="Previous slide"
+                onClick={() => goTo(index - 1)}
+                className="absolute top-0 left-0 h-full w-1/4 cursor-w-resize"
+              />
+              <button
+                aria-label="Next slide"
+                onClick={() => goTo(index + 1)}
+                className="absolute top-0 right-0 h-full w-1/4 cursor-e-resize"
+              />
+            </>
+          )}
         </div>
       </div>
 

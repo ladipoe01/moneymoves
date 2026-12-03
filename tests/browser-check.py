@@ -275,6 +275,71 @@ with sync_playwright() as p:
     check("recipients ranked largest first",
           body.index("Chidi Eze") < body.index("Funke Ade") < body.index("Tolu Ajayi"))
     page.screenshot(path=str(SHOTS / "story-recipients-top10-390.png"))
+    # Expandable recipients: tap a row, the detail opens in the
+    # merchant-slide language, the counter stays on the Top 10 slide,
+    # and the story pauses while it is open.
+    check("recipients counter is 7 / 13", "7 / 13" in page.inner_text("body"))
+    page.click('button[aria-label="See Chidi Eze, rank 1"]')
+    time.sleep(0.8)
+    body = page.inner_text("body")
+    check("detail kicker shows rank 1", "01 · TOP RECIPIENT" in body)
+    check("detail shows name", "Chidi Eze" in body)
+    check("detail shows count and total", "2 times" in body and "₦150,000 in total" in body)
+    check("detail shows biggest single", "Biggest single send: ₦120,000" in body)
+    check("detail rank 1 line", "basically in a relationship now" in body)
+    check("detail footer loyal spend", "YOUR MOST LOYAL SPEND" in body)
+    check("detail keeps counter on Top 10 slide", "7 / 13" in page.inner_text("body"))
+    page.screenshot(path=str(SHOTS / "story-recipients-detail-390.png"))
+    # 9s is past the 8s auto-advance, so a running timer would have
+    # moved on: still on the detail proves the pause.
+    time.sleep(9)
+    check("detail pauses auto-advance", "01 · TOP RECIPIENT" in page.inner_text("body")
+          and "7 / 13" in page.inner_text("body"))
+    page.click('button[aria-label="Back to Top 10"]')
+    time.sleep(0.5)
+    body = page.inner_text("body")
+    check("back returns to Top 10 list", "TOP 10 PEOPLE YOU SENT MONEY TO" in body
+          and "1. Chidi Eze" in body)
+    check("detail gone after back", "01 · TOP RECIPIENT" not in body)
+    # And the story resumes from there once the detail is closed.
+    time.sleep(9)
+    check("story resumes after back", "8 / 13" in page.inner_text("body"))
+    # Row 10 expands too, with its own rank, totals and footer.
+    page.click('button[aria-label="Go to slide 7"]')
+    page.wait_for_selector("text=Top 10 people you sent money to", timeout=8000)
+    time.sleep(1)
+    page.click('button[aria-label="See Tolu Ajayi, rank 10"]')
+    time.sleep(0.8)
+    body = page.inner_text("body")
+    check("detail rank 10 kicker", "10 · TOP RECIPIENT" in body)
+    check("detail rank 10 total", "₦30,000 in total" in body)
+    check("detail rank 10 biggest", "Biggest single send: ₦30,000" in body)
+    check("detail rank 10 footer", "TOP 10 CIRCLE" in body)
+    page.click('button[aria-label="Back to Top 10"]')
+    time.sleep(0.5)
+    # The whole row taps, not just its middle: the player's side tap
+    # zones cover the outer quarters, so click the row's left edge.
+    box = page.locator('button[aria-label="See Chidi Eze, rank 1"]').bounding_box()
+    page.mouse.click(box["x"] + 8, box["y"] + box["height"] / 2)
+    time.sleep(0.8)
+    check("row left edge expands, not navigates",
+          "01 · TOP RECIPIENT" in page.inner_text("body")
+          and "7 / 13" in page.inner_text("body"))
+    page.click('button[aria-label="Back to Top 10"]')
+    time.sleep(0.5)
+    # Dark mode: the detail renders the same on the dark page.
+    page.click('button[aria-label="Switch to dark mode"]')
+    time.sleep(0.4)
+    check("dark mode on in story",
+          page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark")
+    page.click('button[aria-label="See Chidi Eze, rank 1"]')
+    time.sleep(0.8)
+    check("detail opens in dark mode", "01 · TOP RECIPIENT" in page.inner_text("body"))
+    page.screenshot(path=str(SHOTS / "story-recipients-detail-dark-390.png"))
+    page.click('button[aria-label="Back to Top 10"]')
+    time.sleep(0.5)
+    page.click('button[aria-label="Switch to light mode"]')
+    time.sleep(0.3)
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
@@ -444,6 +509,31 @@ with sync_playwright() as p:
     page.click('button[aria-label="Switch to dark mode"]')
     time.sleep(0.4)
     page.screenshot(path=str(SHOTS / "landing-dark-1280.png"), full_page=True)
+    page.click('button[aria-label="Switch to light mode"]')
+    time.sleep(0.3)
+
+    # Desktop story: the recipient detail opens and fits at 1280px too.
+    upload(page, TOP_RECIPIENTS_CSV)
+    wait_story(page)
+    time.sleep(1)
+    for _ in range(6):
+        next_slide(page)
+    page.wait_for_selector("text=Top 10 people you sent money to", timeout=8000)
+    time.sleep(1)
+    page.click('button[aria-label="See Funke Ade, rank 2"]')
+    time.sleep(0.8)
+    body = page.inner_text("body")
+    check("desktop detail rank 2", "02 · TOP RECIPIENT" in body and "Funke Ade" in body)
+    check("desktop detail rank 2 total", "₦110,000 in total" in body)
+    check("desktop detail rank 2 biggest", "Biggest single send: ₦110,000" in body)
+    check("desktop detail rank 2 footer", "ALMOST FAMILY" in body)
+    check("desktop detail keeps counter", "7 / 13" in body)
+    page.screenshot(path=str(SHOTS / "story-recipients-detail-1280.png"))
+    page.click('button[aria-label="Back to Top 10"]')
+    time.sleep(0.5)
+    check("desktop back to list", "1. Chidi Eze" in page.inner_text("body"))
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
     browser.close()
 
     # ---------------- Chromium: audio actually runs ----------------

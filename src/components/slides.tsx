@@ -1,8 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
-import type { BankStats, CurrencyCode } from "@/lib/types";
+import type { BankStats, CurrencyCode, RecipientStat } from "@/lib/types";
 import { formatMoney, formatCompact, MONTH_SHORT } from "@/lib/types";
 import { wildSpendBadge } from "@/lib/stats";
 import { EASE_IN_OUT } from "@/lib/motion";
@@ -16,6 +17,12 @@ import { CountUp } from "./CountUp";
  * detail show a "locked" card when the story came from monthly totals only.
  */
 
+export interface SlideControls {
+  /** Called when a slide opens or closes an in-slide overlay (a
+   *  recipient detail). The player pauses auto-advance while one is open. */
+  onDetailOpen?: (open: boolean) => void;
+}
+
 export interface SlideDef {
   id: string;
   accent: string;
@@ -23,7 +30,12 @@ export interface SlideDef {
   accentDark: string;
   /** Soundtrack intensity for this slide: 0 calm, 1 peak moment. */
   intensity: number;
-  render: (stats: BankStats, currency: CurrencyCode, isSample: boolean) => ReactNode;
+  render: (
+    stats: BankStats,
+    currency: CurrencyCode,
+    isSample: boolean,
+    controls?: SlideControls,
+  ) => ReactNode;
 }
 
 const fadeUp = {
@@ -73,6 +85,167 @@ function SampleBadge() {
     <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 font-mono text-[11px] font-bold tracking-widest text-black uppercase">
       Sample data
     </span>
+  );
+}
+
+/**
+ * The playful line on a recipient detail. Rank and count only, never the
+ * person's name or any real detail, so the same lines fit any statement.
+ */
+function recipientLine(rank: number, count: number): string {
+  if (rank === 1) return "You two are basically in a relationship now.";
+  if (count >= 100) return "That is not a transfer history, that is a subscription.";
+  if (count >= 20) return "You send money here so often it should be a standing order.";
+  if (count >= 5) return "A regular. The bank knows this name by heart now.";
+  return "Not every day, but when it counts, it counts.";
+}
+
+function recipientFooter(rank: number): string {
+  if (rank === 1) return "Your most loyal spend";
+  if (rank <= 3) return "Almost family";
+  return "Top 10 circle";
+}
+
+/**
+ * The Top 10 recipients slide. Each row is a button: tapping one opens a
+ * full-slide detail in the merchant-slide language (kicker with the rank,
+ * the name huge, count and total plus a playful line, biggest single send,
+ * ghost word behind, footer label). The detail is an overlay state inside
+ * this slide, not a new slide: the story counter never moves, and the
+ * player pauses auto-advance while it is open (via controls.onDetailOpen).
+ * Rows sit above the player's side tap zones (relative z-10) so the whole
+ * row taps, not just its middle.
+ */
+function RecipientsSlide({
+  stats,
+  currency,
+  isSample,
+  accent,
+  controls,
+}: {
+  stats: BankStats;
+  currency: CurrencyCode;
+  isSample: boolean;
+  /** The slide's accent: the detail overlay paints the frame solid. */
+  accent: string;
+  controls?: SlideControls;
+}) {
+  const [expanded, setExpanded] = useState<number | null>(null);
+  // No reset effect needed: the player remounts on an account or year
+  // change (keyed by sheet + year), and a currency change keeps the
+  // same people and ranks, so an open detail stays correct.
+
+  const open = (i: number) => {
+    setExpanded(i);
+    controls?.onDetailOpen?.(true);
+  };
+  const close = () => {
+    setExpanded(null);
+    controls?.onDetailOpen?.(false);
+  };
+
+  const detail: { recipient: RecipientStat; rank: number } | null =
+    expanded === null ? null : { recipient: stats.topRecipients[expanded], rank: expanded + 1 };
+
+  return (
+    <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
+      <Ghost>TOP 10</Ghost>
+      <div className="flex items-center justify-between">
+        <Kicker>06 · Top 10 people you sent money to</Kicker>
+        {isSample && <SampleBadge />}
+      </div>
+      <div className="w-full max-w-lg space-y-2.5">
+        {stats.topRecipients.map((r, i) => {
+          const max = stats.topRecipients[0]?.total ?? 1;
+          return (
+            <motion.div
+              key={r.name.toLowerCase()}
+              {...fadeUp}
+              transition={{ ...fadeUp.transition, delay: 0.1 + i * 0.07 }}
+            >
+              <button
+                type="button"
+                onClick={() => open(i)}
+                aria-label={`See ${r.name}, rank ${i + 1}`}
+                aria-expanded={expanded === i}
+                className="relative z-10 block w-full rounded-xl p-1 text-left transition active:scale-[0.98] hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate font-display text-base font-black md:text-lg">
+                    {i + 1}. {r.name}
+                  </span>
+                  <span className="shrink-0 font-mono text-sm font-bold">
+                    {formatMoney(r.total, currency)}
+                  </span>
+                </span>
+                <span className="mt-1 flex items-center gap-2">
+                  <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/25">
+                    <motion.span
+                      className="block h-full rounded-full bg-white"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${(r.total / max) * 100}%` }}
+                      transition={{ duration: 1.0, ease: EASE_IN_OUT, delay: 0.25 + i * 0.07 }}
+                    />
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] font-bold opacity-80">
+                    {r.count} transfer{r.count === 1 ? "" : "s"}
+                  </span>
+                </span>
+              </button>
+            </motion.div>
+          );
+        })}
+      </div>
+      <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
+        Your most-sent-to people · tap one to open it
+      </p>
+
+      {detail && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.45, ease: EASE_IN_OUT }}
+          className="absolute inset-0 z-10 flex flex-col justify-between p-6 md:p-10"
+          style={{ backgroundColor: accent }}
+          role="dialog"
+          aria-label={`${detail.recipient.name}, rank ${detail.rank}`}
+        >
+          <Ghost>{detail.recipient.name.split(" ")[0].toUpperCase()}</Ghost>
+          <div className="flex items-center justify-between gap-2">
+            <Kicker>
+              {String(detail.rank).padStart(2, "0")} · Top recipient
+            </Kicker>
+            <div className="flex items-center gap-2">
+              {isSample && <SampleBadge />}
+              <button
+                type="button"
+                onClick={close}
+                aria-label="Back to Top 10"
+                className="shrink-0 rounded-full border-2 border-white/70 bg-white/10 px-3 py-1.5 font-mono text-[11px] font-bold tracking-wider text-white uppercase transition hover:bg-white/20 active:scale-95"
+              >
+                ← Back
+              </button>
+            </div>
+          </div>
+          <div>
+            <h2 className="font-display text-[11vw] leading-[0.95] font-black tracking-tighter break-words md:text-6xl">
+              {detail.recipient.name}
+            </h2>
+            <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
+              {detail.recipient.count} time{detail.recipient.count === 1 ? "" : "s"},{" "}
+              {formatMoney(detail.recipient.total, currency)} in total.{" "}
+              {recipientLine(detail.rank, detail.recipient.count)}
+            </p>
+            <p className="mt-3 max-w-md text-lg leading-snug font-medium text-white/85">
+              Biggest single send: {formatMoney(detail.recipient.biggest, currency)}.
+            </p>
+          </div>
+          <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
+            {recipientFooter(detail.rank)}
+          </p>
+        </motion.div>
+      )}
+    </div>
   );
 }
 
@@ -278,47 +451,8 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
       accent: "#DB2777",
       accentDark: "#9D174D",
       intensity: 0.6,
-      render: (s, c, isSample) => (
-        <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
-          <Ghost>TOP 10</Ghost>
-          <div className="flex items-center justify-between">
-            <Kicker>06 · Top 10 people you sent money to</Kicker>
-            {isSample && <SampleBadge />}
-          </div>
-          <div className="w-full max-w-lg space-y-2.5">
-            {s.topRecipients.map((r, i) => {
-              const max = s.topRecipients[0]?.total ?? 1;
-              return (
-                <motion.div key={r.name.toLowerCase()} {...fadeUp} transition={{ ...fadeUp.transition, delay: 0.1 + i * 0.07 }}>
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 truncate font-display text-base font-black md:text-lg">
-                      {i + 1}. {r.name}
-                    </span>
-                    <span className="shrink-0 font-mono text-sm font-bold">
-                      {formatMoney(r.total, c)}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-2">
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/25">
-                      <motion.div
-                        className="h-full rounded-full bg-white"
-                        initial={{ width: 0 }}
-                        animate={{ width: `${(r.total / max) * 100}%` }}
-                        transition={{ duration: 1.0, ease: EASE_IN_OUT, delay: 0.25 + i * 0.07 }}
-                      />
-                    </div>
-                    <span className="shrink-0 font-mono text-[11px] font-bold opacity-80">
-                      {r.count} transfer{r.count === 1 ? "" : "s"}
-                    </span>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-          <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
-            Your most-sent-to people
-          </p>
-        </div>
+      render: (s, c, isSample, controls) => (
+        <RecipientsSlide stats={s} currency={c} isSample={isSample} accent="#DB2777" controls={controls} />
       ),
     },
     {

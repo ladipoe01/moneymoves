@@ -260,7 +260,7 @@ function amountLikeness(rows: string[][], col: number): number {
 const HEADER_HINTS: { key: keyof ColumnMap; patterns: RegExp[] }[] = [
   {
     key: "date",
-    patterns: [/^date$/i, /transaction\.?\s*date/i, /value\.?\s*date/i, /txn\.?\s*date/i, /posting\.?\s*date/i, /trans\.?\s*date/i],
+    patterns: [/^date$/i, /transaction\.?\s*date/i, /value\.?\s*date/i, /txn\.?\s*date/i, /posting\.?\s*date/i, /trans\.?\s*date/i, /trans\.?\s*time/i, /transaction.?time/i],
   },
   {
     key: "narration",

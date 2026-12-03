@@ -373,6 +373,8 @@ check("recipients capped at 10", recip.topRecipients.length, 10);
 check("recipients rank 1", recip.topRecipients[0].name, "Chidi Eze");
 check("recipients rank 1 total", recip.topRecipients[0].total, 150000);
 check("recipients rank 1 count", recip.topRecipients[0].count, 2);
+check("recipients rank 1 biggest", recip.topRecipients[0].biggest, 120000);
+check("recipients rank 2 biggest", recip.topRecipients[1].biggest, 110000);
 check("recipients rank 2", recip.topRecipients[1].name, "Funke Ade");
 check("recipients rank 10", recip.topRecipients[9].name, "Tolu Ajayi");
 check("recipients 11th cut", recip.topRecipients.some((r) => r.name === "Sade Ogun"), false);
@@ -388,6 +390,7 @@ const recipCase = personaTxns([
 check("recipients case merge count", recipCase.topRecipients.length, 1);
 check("recipients case merge total", recipCase.topRecipients[0].total, 75000);
 check("recipients case merge name", recipCase.topRecipients[0].name, "Adaeze Okafor");
+check("recipients case merge biggest", recipCase.topRecipients[0].biggest, 50000);
 
 // Ties keep first-seen order.
 const recipTie = personaTxns([
