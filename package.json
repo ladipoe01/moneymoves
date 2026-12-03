@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx tests/sample-check.mjs && tsx tests/format-check.mjs",
+    "test": "tsx tests/sample-check.mjs && tsx tests/format-check.mjs && tsx tests/accuracy-check.mjs",
     "postinstall": "cp node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs public/pdf.worker.min.mjs"
   },
   "dependencies": {

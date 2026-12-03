@@ -15,21 +15,25 @@
  */
 
 export type SoundMood =
-  | "driving" // Big Spender, Main Character: loud, driving, upbeat
-  | "chill" // Saver, Steady Hand: calm, mellow
-  | "night" // Night Owl: late-night smooth
+  | "driving" // Big Spender, GigaSpender, Baller, Main Character: loud, driving, upbeat
+  | "chill" // Saver, Steady Hand, Ghost: calm, mellow
+  | "night" // Night Owl, Vampire: late-night smooth
   | "warm"; // Generous One, Foodie, Weekend Warrior: warm and upbeat
 
 /** Persona name -> soundtrack mood. */
 export function moodForPersona(personaName: string): SoundMood {
   switch (personaName) {
     case "The Big Spender":
+    case "The GigaSpender":
+    case "The Baller":
     case "The Main Character":
       return "driving";
     case "The Saver":
     case "The Steady Hand":
+    case "The Ghost":
       return "chill";
     case "The Night Owl":
+    case "The Vampire":
       return "night";
     case "The Generous One":
     case "The Foodie":

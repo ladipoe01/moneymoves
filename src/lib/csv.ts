@@ -46,6 +46,12 @@ export interface ParseResult {
   /** The raw table rows behind this result (PDF path), so the manual
    *  column-map step can offer them when auto-detect fails. */
   tableRows?: string[][];
+  /** Holder name / account number read from the title block above the
+   *  header row (may be empty — not every export has a title block). */
+  preamble?: Preamble;
+  /** Index of the header row in the source rows, or -1 when there is no
+   *  header row. Rows above it are the file's title block. */
+  headerRow?: number;
 }
 
 export interface ParsedRow {
@@ -56,6 +62,8 @@ export interface ParsedRow {
   hour: number | null;
   raw: string[];
 }
+
+import { extractPreamble, type Preamble } from "./internal";
 
 /** Split CSV text into rows, honouring quoted fields and CRLF. */
 export function splitCsv(text: string): string[][] {
@@ -229,13 +237,20 @@ function dateLikeness(rows: string[][], col: number): number {
   return total === 0 ? 0 : hits / total;
 }
 
-/** Score how amount-like a column's cells are (0–1). */
+/**
+ * Score how amount-like a column's cells are (0–1). A debit/credit column
+ * is sparse by nature — each row has either a debit OR a credit, and many
+ * exports write "--" for the empty side — so empty and "--" cells are
+ * ignored, not counted against the column. (Scoring them as misses is
+ * what once made a balance column outscore a sparse credit column and get
+ * read as income.)
+ */
 function amountLikeness(rows: string[][], col: number): number {
   let hits = 0;
   let total = 0;
   for (const r of rows.slice(0, 40)) {
     const cell = (r[col] ?? "").trim();
-    if (!cell) continue;
+    if (!cell || cell === "--" || cell === "-") continue;
     total++;
     if (parseAmountCell(cell) !== null) hits++;
   }
@@ -245,7 +260,7 @@ function amountLikeness(rows: string[][], col: number): number {
 const HEADER_HINTS: { key: keyof ColumnMap; patterns: RegExp[] }[] = [
   {
     key: "date",
-    patterns: [/^date$/i, /transaction.?date/i, /value.?date/i, /txn.?date/i, /posting.?date/i, /trans.?date/i],
+    patterns: [/^date$/i, /transaction\.?\s*date/i, /value\.?\s*date/i, /txn\.?\s*date/i, /posting\.?\s*date/i, /trans\.?\s*date/i],
   },
   {
     key: "narration",
@@ -283,23 +298,59 @@ export function parseTypeCell(raw: string): "in" | "out" | null {
   return null;
 }
 
-function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; notes: string[] } {
+/**
+ * True when a row reads as a header: at least two of its cells match
+ * distinct header hints (date, narration, debit, credit, balance,
+ * amount, type) and no cell parses as an amount. Data rows always carry
+ * amounts; header rows never do. Two hints, not one: a title-block row
+ * like "Date Printed | 03 Dec 2026" matches a date hint but is not a
+ * header, and a summary row like "Opening Balance | ₦0.00" carries
+ * amounts, so neither is mistaken for one.
+ */
+function rowLooksLikeHeader(row: string[]): boolean {
+  const keys = new Set<string>();
+  for (const cell of row) {
+    const h = (cell ?? "").trim();
+    if (!h) continue;
+    for (const hint of HEADER_HINTS) {
+      if (hint.patterns.some((p) => p.test(h))) keys.add(hint.key);
+    }
+  }
+  if (keys.size < 2) return false;
+  return row.filter((c) => parseAmountCell(c) !== null).length === 0;
+}
+
+function detectMap(rows: string[][]): {
+  map: ColumnMap | null;
+  /** Index of the header row, or -1 when no header row was found. */
+  headerRow: number;
+  notes: string[];
+} {
   const notes: string[] = [];
-  if (rows.length === 0) return { map: null, header: false, notes };
+  if (rows.length === 0) return { map: null, headerRow: -1, notes };
 
-  const first = rows[0];
-  const looksLikeHeader =
-    first.some((c) => /date|narration|description|debit|credit|balance|amount/i.test(c)) &&
-    first.filter((c) => parseAmountCell(c) !== null).length === 0;
+  // The header row is not always row 0: exports with a title block put
+  // it further down (OPay puts it on row 7). Search the first ~10 rows
+  // for the first header-looking row; everything above it is preamble
+  // (title block, account details) and is skipped, not counted as data.
+  let headerRow = -1;
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    if (rowLooksLikeHeader(rows[i])) {
+      headerRow = i;
+      break;
+    }
+  }
+  const looksLikeHeader = headerRow >= 0;
+  const header = looksLikeHeader ? rows[headerRow] : null;
 
-  const dataRows = looksLikeHeader ? rows.slice(1) : rows;
+  const dataRows = looksLikeHeader ? rows.slice(headerRow + 1) : rows;
   const colCount = Math.max(...rows.map((r) => r.length));
   const map: ColumnMap = { date: -1, narration: -1, debit: -1, credit: -1, balance: -1, amount: -1, type: -1 };
   const taken = new Set<number>();
 
-  if (looksLikeHeader) {
+  if (looksLikeHeader && header) {
     for (let c = 0; c < colCount; c++) {
-      const h = (first[c] ?? "").trim();
+      const h = (header[c] ?? "").trim();
       for (const hint of HEADER_HINTS) {
         // One column, one job: a "DR/CR" header is the type column,
         // never also the debit column.
@@ -309,8 +360,18 @@ function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; 
         }
       }
     }
-    notes.push("Columns read from your file's header row.");
+    notes.push(
+      headerRow === 0
+        ? "Columns read from your file's header row."
+        : `Columns read from the header row (row ${headerRow + 1}) — the rows above it are the file's title block.`,
+    );
   }
+
+  // A column whose header says Balance is a running balance, never a
+  // debit or credit column — no matter how amount-like its cells are.
+  // (This is the guard that stops a balance column being read as income.)
+  const balanceCols = new Set<number>();
+  if (map.balance !== -1) balanceCols.add(map.balance);
 
   // Content-based fallback for a Type/Direction column (Credit/Debit, CR/DR).
   if (map.type === -1) {
@@ -355,10 +416,11 @@ function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; 
     }
   }
 
-  // Content-based fallback for amount columns.
+  // Content-based fallback for amount columns. Balance columns are never
+  // candidates for debit / credit / amount.
   const amountCols: { col: number; score: number }[] = [];
   for (let c = 0; c < colCount; c++) {
-    if (c === map.date || c === map.type) continue;
+    if (c === map.date || c === map.type || balanceCols.has(c)) continue;
     const s = amountLikeness(dataRows, c);
     if (s >= 0.5) amountCols.push({ col: c, score: s });
   }
@@ -372,7 +434,7 @@ function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; 
       const sorted = [...amountCols].sort((a, b) => a.col - b.col);
       map.debit = sorted[0].col;
       map.credit = sorted[1].col;
-      if (sorted.length >= 3) map.balance = sorted[sorted.length - 1].col;
+      if (sorted.length >= 3 && map.balance === -1) map.balance = sorted[sorted.length - 1].col;
       notes.push("Debit / credit columns were guessed from the numbers — check them below.");
     } else if (amountCols.length === 1) {
       map.amount = amountCols[0].col;
@@ -412,9 +474,12 @@ function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; 
   }
 
   if (map.date === -1 || (map.debit === -1 && map.credit === -1 && map.amount === -1)) {
-    return { map: null, header: looksLikeHeader, notes };
+    // Could not tell what the columns are: say so and let the caller
+    // offer the manual column map, instead of guessing wrong. A wrong
+    // silent guess (a balance column read as income) is worse than asking.
+    return { map: null, headerRow, notes };
   }
-  return { map, header: looksLikeHeader, notes };
+  return { map, headerRow, notes };
 }
 
 export interface ParseOptions {
@@ -438,18 +503,32 @@ export function parseStatementRows(allRows: string[][], opts: ParseOptions = {})
     return { rows: [], map: null, autoDetected: false, notes: ["That file looks empty."], skipped: 0 };
   }
 
+  // The title block above the header row may name the account holder and
+  // the account number — read it once, whatever the source.
+  const preamble = extractPreamble(allRows);
+
   let map: ColumnMap | null = null;
   let autoDetected = true;
-  let header = false;
+  let headerRow = -1;
 
   if (opts.manualMap) {
     map = opts.manualMap;
     autoDetected = false;
-    header = opts.hasHeader ?? false;
+    if (opts.hasHeader) {
+      // The header row may sit below a title block; find it, else row 0.
+      headerRow = -1;
+      for (let i = 0; i < Math.min(10, allRows.length); i++) {
+        if (rowLooksLikeHeader(allRows[i])) {
+          headerRow = i;
+          break;
+        }
+      }
+      if (headerRow === -1) headerRow = 0;
+    }
   } else {
     const detected = detectMap(allRows);
     map = detected.map;
-    header = detected.header;
+    headerRow = detected.headerRow;
     notes.push(...detected.notes);
   }
 
@@ -463,10 +542,14 @@ export function parseStatementRows(allRows: string[][], opts: ParseOptions = {})
         "We couldn't work out which column is which. Pick the columns yourself below — it takes ten seconds.",
       ],
       skipped: 0,
+      preamble,
+      headerRow,
     };
   }
 
-  const dataRows = header ? allRows.slice(1) : allRows;
+  // Rows above the header row are preamble (title block), not data —
+  // they are skipped, not counted as skipped data rows.
+  const dataRows = headerRow >= 0 ? allRows.slice(headerRow + 1) : allRows;
   const rows: ParsedRow[] = [];
   let skipped = 0;
 
@@ -514,18 +597,18 @@ export function parseStatementRows(allRows: string[][], opts: ParseOptions = {})
   if (skipped > 0) {
     notes.push(`${skipped} row${skipped === 1 ? "" : "s"} skipped (no readable date or amount).`);
   }
-  return { rows, map, autoDetected, notes, skipped };
+  return { rows, map, autoDetected, notes, skipped, preamble, headerRow };
 }
 
-/** Header labels for the manual column-map step, from split rows. */
+/** Header labels for the manual column-map step, from split rows.
+ *  Uses the detected header row (which may sit below a title block),
+ *  not just the first row. */
 export function headersFromRows(rows: string[][]): string[] {
   if (rows.length === 0) return [];
-  const first = rows[0];
-  const looksLikeHeader = first.some((c) =>
-    /date|narration|description|debit|credit|balance|amount|type/i.test(c),
-  );
-  if (looksLikeHeader) return first.map((c) => c.trim());
-  return first.map((_, i) => `Column ${i + 1}`);
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    if (rowLooksLikeHeader(rows[i])) return rows[i].map((c) => c.trim());
+  }
+  return rows[0].map((_, i) => `Column ${i + 1}`);
 }
 
 /** Header labels for the manual column-map step. */

@@ -7,7 +7,8 @@ import { formatMoney } from "@/lib/types";
 /**
  * Share poster: the score card as a 1080x1350 PNG export. Rendered
  * off-screen for download, and used as the visual for the final slide's
- * share step. Flat green, Archivo 900, MM monogram.
+ * share step. Cool gradient (teal -> cyan -> violet), Archivo 900,
+ * MM monogram.
  */
 export const ShareCard = forwardRef<
   HTMLDivElement,
@@ -20,7 +21,7 @@ export const ShareCard = forwardRef<
       style={{
         width: 540,
         height: 675,
-        background: "#0E8A52",
+        background: "linear-gradient(135deg, #0d9488 0%, #0e7490 45%, #6d28d9 100%)",
         color: "#fff",
         fontFamily: "Archivo, sans-serif",
         position: "relative",

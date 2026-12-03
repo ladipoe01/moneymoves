@@ -272,7 +272,7 @@ export function StoryPlayer({
             </button>
             <button
               onClick={downloadPoster}
-              className="rounded-full bg-[#2FD07A] px-4 py-2 font-mono text-xs font-bold tracking-wider text-black uppercase transition active:scale-95"
+              className="rounded-full bg-[#A3E635] px-4 py-2 font-mono text-xs font-bold tracking-wider text-black uppercase transition active:scale-95"
             >
               {posterState === "working"
                 ? "Making poster…"

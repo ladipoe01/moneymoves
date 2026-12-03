@@ -8,7 +8,7 @@ the hidden file input. The sample CSV fixture (src/lib/sample.ts) is read
 from source as test data only — there is no sample button on the page.
 Run: ~/workspace/shot-venv/bin/python tests/browser-check.py
 """
-import re, tempfile, pathlib, time, sys
+import re, tempfile, pathlib, time, sys, os
 from playwright.sync_api import sync_playwright
 
 BASE = "http://localhost:3101"
@@ -38,6 +38,34 @@ BIG_SPENDER_CSV = """Date,Description,Debit,Credit
 09/01/2026 20:00,SHOPRITE LEKKI,120000,
 """
 
+# Even spread, moderate negative: still The Big Spender (no single spend
+# dominates, savings rate -0.2, above the GigaSpender line).
+BIG_SPENDER_EVEN_CSV = """Date,Description,Debit,Credit
+05/01/2026 09:12,Salary,,500000
+06/01/2026 12:00,AMAZON ORDER,150000,
+07/01/2026 12:00,AMAZON ORDER,150000,
+08/01/2026 12:00,AMAZON ORDER,150000,
+09/01/2026 12:00,AMAZON ORDER,150000,
+"""
+
+# One spend ate more than half the year: The Baller + GIGASPEND badge.
+BALLER_CSV = """Date,Description,Debit,Credit
+05/01/2026 09:12,Salary,,1000000
+06/01/2026 12:00,AMAZON ORDER,350000,
+07/01/2026 12:00,AMAZON ORDER,75000,
+08/01/2026 12:00,AMAZON ORDER,75000,
+09/01/2026 12:00,AMAZON ORDER,75000,
+12/01/2026 12:00,AMAZON ORDER,75000,
+"""
+
+# A different imaginary bank: different header names, different column
+# order, header on row 1, one Amount + Type column.
+NORDBANK_CSV = """Posting Date,Details,Amount,Type
+05-Jan-2026,Salary — NordCorp,850000,Credit
+06-Jan-2026,ICA Supermarket,42500,Debit
+07-Jan-2026,Netflix,15700,Debit
+"""
+
 # Type column + dd-Mon-yyyy dates (the two parser gaps from Dec 3)
 TYPE_COLUMN_CSV = """Date,Description,Type,Amount
 05-Jan-2026,Salary,Credit,850000
@@ -61,7 +89,10 @@ with sync_playwright() as p:
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.goto(BASE, wait_until="networkidle")
     check("landing loads", "MONEYMOVES" in page.content())
-    check("privacy line present", "never leaves your phone" in page.content().lower())
+    # The privacy lecture was cut (Dec 3): the landing is short and gets
+    # to the upload. Nothing preachy about the file staying on the phone.
+    check("privacy lecture gone", "never leaves your phone" not in page.content().lower()
+          and "we are not using your data" not in page.content().lower())
     check("no sample entry on landing", "See a sample story" not in page.content()
           and "Sample data" not in page.content())
     check("no paste tab", "Paste CSV" not in page.content())
@@ -106,7 +137,9 @@ with sync_playwright() as p:
     time.sleep(0.3)
     check("back on landing", "MONEYMOVES" in page.content())
 
-    # Big spender via upload: different persona AND different mood
+    # Big spender via upload: spent 63% more than earned, so the
+    # GigaSpender persona strictly replaces Big Spender by threshold.
+    # Same driving mood either way.
     upload(page, BIG_SPENDER_CSV)
     page.wait_for_selector("text=Found 5 transactions", timeout=5000)
     page.click("text=Play my 2026 story")
@@ -114,10 +147,39 @@ with sync_playwright() as p:
     time.sleep(1)
     persona = page.evaluate("window.__mmPersona")
     mood = page.evaluate("window.__mmMood")
-    check("big spender persona", persona == "The Big Spender", persona or "")
-    check("big spender mood is driving", mood == "driving", mood or "")
+    check("big spender is now GigaSpender", persona == "The GigaSpender", persona or "")
+    check("gigaspend mood is driving", mood == "driving", mood or "")
     check("moods differ (chill vs driving)", mood != "chill")
-    page.screenshot(path=str(SHOTS / "story-bigspender-390.png"))
+    page.screenshot(path=str(SHOTS / "story-gigaspend-390.png"))
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Even spread, moderate negative: The Big Spender still fires.
+    upload(page, BIG_SPENDER_EVEN_CSV)
+    page.wait_for_selector("text=Found 5 transactions", timeout=5000)
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    check("even spread is Big Spender", page.evaluate("window.__mmPersona") == "The Big Spender",
+          page.evaluate("window.__mmPersona") or "")
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Baller: one spend ate more than half the year, GIGASPEND badge on
+    # the biggest-spend slide.
+    upload(page, BALLER_CSV)
+    page.wait_for_selector("text=Found 6 transactions", timeout=5000)
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    check("baller persona", page.evaluate("window.__mmPersona") == "The Baller",
+          page.evaluate("window.__mmPersona") or "")
+    for _ in range(5):
+        next_slide(page)
+    page.wait_for_selector("text=BIGGEST SINGLE SPEND", timeout=8000)
+    time.sleep(2)
+    check("biggest spend slide shows 350,000", "350,000" in page.inner_text("body"))
+    check("gigaspend badge shows", "GIGASPEND" in page.inner_text("body"))
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
@@ -149,6 +211,76 @@ with sync_playwright() as p:
     check("xlsx story persona", page.evaluate("window.__mmPersona") == "The Generous One")
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
+
+    # OPay-shaped fixture: wrong stored dimension, header on row 7 under
+    # a title block, internal transfers to set aside. Review must show
+    # the 4 REAL transactions, the real totals and the set-aside line.
+    opay_shaped = str(pathlib.Path(__file__).parent / "fixtures" / "opay-shaped-wrong-ref.xlsx")
+    upload_file(page, opay_shaped)
+    page.wait_for_selector("text=Found 4 transactions", timeout=8000)
+    check("opay-shaped review row count", True)
+    check("opay-shaped real totals", "₦700,000 in" in page.inner_text("body")
+          and "₦195,000 out" in page.inner_text("body"))
+    check("opay-shaped set-aside line", "4 internal transfers set aside" in page.inner_text("body"))
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # A different bank entirely (NordBank CSV): different header names,
+    # different column order, one Amount + Type column.
+    upload(page, NORDBANK_CSV)
+    page.wait_for_selector("text=Found 3 transactions", timeout=5000)
+    check("nordbank parses", True)
+    check("nordbank totals", "₦850,000 in" in page.inner_text("body")
+          and "₦58,200 out" in page.inner_text("body"))
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Two-sheet workbook: the sheet picker shows, wallet preselected,
+    # picking savings swaps the review to that sheet's story.
+    upload_file(page, "/tmp/mm-two-sheet.xlsx")
+    page.wait_for_selector("text=Found 4 transactions", timeout=8000)
+    check("two-sheet picker shows", "which story is this?" in page.content().lower())
+    check("two-sheet wallet preselected", "Wallet Account Transactions" in page.content())
+    page.click("text=Savings Account Transactions")
+    time.sleep(0.5)
+    page.wait_for_selector("text=Found 1 transactions", timeout=5000)
+    check("two-sheet savings picked", "₦9,000 in" in page.inner_text("body"))
+    check("two-sheet savings set-aside", "2 internal transfers set aside" in page.inner_text("body"))
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Real statement, in place, only when MM_REAL_FILE points at it.
+    # The path is never written into the repo: it names a real person.
+    # Only row counts are asserted here — the amounts live in the
+    # handoff, not in the repo. Raw totals and the savings sheet match
+    # the verified ground truth exactly; the wallet real totals are the
+    # build's (variant B) numbers — the stated ground truth differs
+    # (in -278,716.00, out +50,043.25) and is an open question for the
+    # parent, see the handoff.
+    real_file = os.environ.get("MM_REAL_FILE")
+    if real_file:
+        upload_file(page, real_file)
+        page.wait_for_selector("text=Found 2,054 transactions", timeout=30000)
+        check("real wallet review rows", True)
+        check("real wallet set-aside", "6,327 internal transfers set aside" in page.inner_text("body"))
+        page.click("text=Savings Account Transactions")
+        time.sleep(0.5)
+        page.wait_for_selector("text=Found 9 transactions", timeout=5000)
+        check("real savings review rows", True)
+        page.click("text=Play my 2026 story")
+        page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+        time.sleep(1)
+        page.click('button[aria-label="Close story"]')
+        time.sleep(0.3)
 
     # PalmPay PDF via upload: 8 rows, exact totals behind the story
     upload_file(page, "/tmp/pdf-probe/palmpay.pdf")

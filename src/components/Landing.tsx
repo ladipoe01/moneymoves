@@ -19,18 +19,19 @@ export function Landing({
     <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-4 md:px-6">
       <header className="flex items-center justify-between py-5">
         <div className="flex items-center gap-2.5">
-          {/* MM monogram, money in motion — gradient tile */}
+          {/* MM monogram, money in motion — vivid gradient tile, dark ink strokes */}
           <svg width="36" height="36" viewBox="0 0 64 64" role="img" aria-label="MoneyMoves logo">
             <defs>
               <linearGradient id="mm-logo-grad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#2FD07A" />
-                <stop offset="0.5" stopColor="#0E8A52" />
-                <stop offset="1" stopColor="#C9A227" />
+                <stop offset="0" stopColor="#A3E635" />
+                <stop offset="0.45" stopColor="#22D3EE" />
+                <stop offset="0.75" stopColor="#0D9488" />
+                <stop offset="1" stopColor="#8B5CF6" />
               </linearGradient>
             </defs>
             <rect width="64" height="64" rx="14" fill="url(#mm-logo-grad)" />
-            <path d="M20 46 V24 L32 36 L44 24 V46" fill="none" stroke="#7ED9A7" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" transform="translate(4 -2)" />
-            <path d="M14 46 V20 L28 34 L42 20 V46" fill="none" stroke="#FFFFFF" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" transform="translate(2 2)" />
+            <path d="M20 46 V24 L32 36 L44 24 V46" fill="none" stroke="#052E22" strokeOpacity="0.45" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" transform="translate(4 -2)" />
+            <path d="M14 46 V20 L28 34 L42 20 V46" fill="none" stroke="#052E22" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" transform="translate(2 2)" />
           </svg>
           <span className="font-display text-xl font-black tracking-tight">MONEYMOVES</span>
         </div>
@@ -38,7 +39,7 @@ export function Landing({
       </header>
 
       {shared && (
-        <div className="mb-6 rounded-3xl border-2 border-[#0E8A52] bg-[#0E8A52]/10 p-5 dark:bg-[#2FD07A]/10">
+        <div className="mb-6 rounded-3xl border-2 border-[#0D9488] bg-[#0D9488]/10 p-5 dark:bg-[#22D3EE]/10">
           <p className="font-mono text-[11px] font-bold tracking-[0.25em] uppercase opacity-70">
             Shared MoneyMoves · {shared.year}
           </p>
@@ -66,20 +67,6 @@ export function Landing({
           Bank Score and your persona.
         </p>
 
-        <div className="mm-grad mt-6 w-full max-w-2xl rounded-2xl p-[2px]">
-          <div className="flex items-start gap-3 rounded-[14px] bg-white p-4 text-left dark:bg-[#0D1F16]">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0 text-[#0E8A52] dark:text-[#2FD07A]">
-              <rect x="4" y="10" width="16" height="10" rx="2" stroke="currentColor" strokeWidth="2" />
-              <path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-            <p className="text-sm leading-relaxed">
-              <strong>Your statement never leaves your phone.</strong> The file is read and parsed
-              entirely in your browser. There is no upload, no server copy, nothing sent anywhere.
-              Close the tab and it is gone.
-            </p>
-          </div>
-        </div>
-
         <div className="mt-10 flex w-full justify-center">
           <UploadPanel
             currency={currency}
@@ -97,7 +84,7 @@ export function Landing({
           href="https://github.com/ladipoe01/moneymoves"
           target="_blank"
           rel="noreferrer"
-          className="underline underline-offset-4 hover:text-[#0E8A52] dark:hover:text-[#2FD07A]"
+          className="underline underline-offset-4 hover:text-[#047857] dark:hover:text-[#22D3EE]"
         >
           github.com/ladipoe01/moneymoves
         </a>

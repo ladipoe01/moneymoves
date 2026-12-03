@@ -12,16 +12,22 @@
 
 :root {
   color-scheme: light;
-  /* MoneyMoves gradient: bright mint -> emerald -> deep green, warm gold edge.
-     The brief asks for gradient colours; one system, used only where the
-     brief names it: the upload CTA, the title highlight, the privacy-box
-     border, the footer wordmark. */
-  --mm-grad: linear-gradient(115deg, #2fd07a 0%, #0e8a52 48%, #0b6b3f 78%, #c9a227 100%);
+  /* MoneyMoves gradients — electric cool tones, money identity kept.
+     --mm-grad is the vivid one (lime -> cyan -> teal -> violet) for
+     decorative fills, the logo tile and borders. --mm-grad-btn is the
+     saturated version buttons use, dark enough for white text at every
+     stop. --mm-grad-text is the title highlight: readable on white in
+     light mode, vivid on dark. */
+  --mm-grad: linear-gradient(115deg, #a3e635 0%, #22d3ee 38%, #0d9488 72%, #8b5cf6 100%);
+  --mm-grad-btn: linear-gradient(115deg, #047857 0%, #0e7490 48%, #6d28d9 100%);
+  --mm-grad-text: linear-gradient(115deg, #047857 0%, #0e7490 48%, #6d28d9 100%);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --mm-grad: linear-gradient(115deg, #2fd07a 0%, #14a468 48%, #0e8a52 78%, #c9a227 100%);
+  --mm-grad: linear-gradient(115deg, #bef264 0%, #67e8f9 38%, #14b8a6 72%, #a78bfa 100%);
+  --mm-grad-btn: linear-gradient(115deg, #059669 0%, #0891b2 48%, #7c3aed 100%);
+  --mm-grad-text: linear-gradient(115deg, #a3e635 0%, #22d3ee 45%, #a78bfa 100%);
 }
 
 html,
@@ -32,7 +38,7 @@ body {
 
 [data-theme="dark"] html,
 [data-theme="dark"] body {
-  background: #07130d;
+  background: #05120e;
   color: #ffffff;
 }
 
@@ -49,18 +55,22 @@ body {
 }
 
 ::selection {
-  background: #0e8a52;
+  background: #0e7490;
   color: #ffffff;
 }
 
-/* Gradient utilities — the one gradient system, applied only to the
-   brief-named accents (upload CTA, title highlight, privacy border,
-   footer wordmark). */
+/* Gradient utilities — the gradient system, applied only to the
+   brief-named accents (upload CTA, title highlight, footer wordmark,
+   logo tile, fun badges). .mm-grad-btn is the one buttons use, so
+   white button text stays readable. */
 .mm-grad {
   background-image: var(--mm-grad);
 }
+.mm-grad-btn {
+  background-image: var(--mm-grad-btn);
+}
 .mm-grad-text {
-  background-image: var(--mm-grad);
+  background-image: var(--mm-grad-text);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

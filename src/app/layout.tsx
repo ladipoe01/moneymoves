@@ -32,7 +32,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: "MoneyMoves — Your Year in Banking, Wrapped",
   description:
-    "Upload your bank statement and get your year in banking, Wrapped style: totals, top merchants, a Bank Score and a persona. OPay, PalmPay, GTBank, Access, Zenith, any bank. Your statement never leaves your phone.",
+    "Upload your bank statement and get your year in banking, Wrapped style: totals, top merchants, a Bank Score and a persona. OPay, PalmPay, GTBank, Access, Zenith, any bank.",
   icons: { icon: "/favicon.svg" },
   openGraph: {
     type: "website",
@@ -40,7 +40,7 @@ export const metadata: Metadata = {
     siteName: "MoneyMoves",
     title: "MoneyMoves — Your Year in Banking, Wrapped",
     description:
-      "Upload your bank statement and get your year in banking, Wrapped style. Your statement never leaves your phone.",
+      "Upload your bank statement and get your year in banking, Wrapped style.",
     images: [
       {
         url: "/og.png",
@@ -54,7 +54,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "MoneyMoves — Your Year in Banking, Wrapped",
     description:
-      "Upload your bank statement and get your year in banking, Wrapped style. Your statement never leaves your phone.",
+      "Upload your bank statement and get your year in banking, Wrapped style.",
     images: ["/og.png"],
   },
 };

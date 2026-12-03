@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import type { BankStats, CurrencyCode } from "@/lib/types";
 import { formatMoney, formatCompact, MONTH_SHORT } from "@/lib/types";
+import { wildSpendBadge } from "@/lib/stats";
 import { EASE_IN_OUT } from "@/lib/motion";
 import { CountUp } from "./CountUp";
 
@@ -78,8 +79,8 @@ export function buildSlides(): SlideDef[] {
   return [
     {
       id: "cover",
-      accent: "#0E8A52",
-      accentDark: "#0B5C3A",
+      accent: "#0D9488",
+      accentDark: "#0F766E",
       intensity: 0.2,
       render: (s, _c, isSample) => (
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
@@ -243,6 +244,11 @@ export function buildSlides(): SlideDef[] {
           </div>
           {s.biggestSpend ? (
             <div>
+              {wildSpendBadge(s) && (
+                <span className="mb-4 inline-flex items-center rounded-full bg-[#7C3AED] px-4 py-1.5 font-mono text-xs font-black tracking-[0.2em] text-white uppercase shadow-[0_6px_20px_rgba(124,58,237,0.45)]">
+                  {wildSpendBadge(s)}
+                </span>
+              )}
               <BigNumber value={Math.abs(s.biggestSpend.amount)} currency={c} />
               <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
                 on {s.biggestSpend.narration || "one transaction"} —{" "}
@@ -467,8 +473,8 @@ export function buildSlides(): SlideDef[] {
     },
     {
       id: "score",
-      accent: "#0E8A52",
-      accentDark: "#0B5C3A",
+      accent: "#0891B2",
+      accentDark: "#0E7490",
       intensity: 0.7,
       render: (s, c, isSample) => (
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">

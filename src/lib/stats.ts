@@ -172,6 +172,19 @@ function pickPersona(
   const late = s.lateNightShare ?? 0;
   const topCat = s.categories[0]?.category;
   const weekendHeavy = s.weekendShare > 0.45;
+  // How much of the year's spending one single transaction ate.
+  const biggestShare =
+    s.biggestSpend && s.totalOut > 0 ? Math.abs(s.biggestSpend.amount) / s.totalOut : 0;
+  // Barely-there account: one or two transactions all year. (Kept at
+  // two so small real files — a 3-transaction export still has a story
+  // to tell — keep their normal persona.)
+  if (s.txCount <= 2) {
+    return {
+      name: "The Ghost",
+      tagline: "Your account barely woke up.",
+      summary: "One or two transactions all year. Your money moved so quietly it left no trace.",
+    };
+  }
   if (s.savingsRate >= 0.25 && score >= 70) {
     return {
       name: "The Saver",
@@ -179,11 +192,30 @@ function pickPersona(
       summary: "You kept a quarter of everything that came in. Most people spend it all.",
     };
   }
+  // Over 40% of spending after midnight: a stronger Night Owl.
+  if (late >= 0.4) {
+    return {
+      name: "The Vampire",
+      tagline: "Your money only comes out at night.",
+      summary: "Nearly half your spending happens between midnight and 5am. Daylight never stood a chance.",
+    };
+  }
   if (late >= 0.15) {
     return {
       name: "The Night Owl",
       tagline: "Your money moves after midnight.",
       summary: "A big share of your spending happens between midnight and 5am. The city never sleeps, and neither does your account.",
+    };
+  }
+  // One single spend ate half or more of the whole year — and there is
+  // enough of a year here for that to mean something (more than five
+  // transactions). A three-transaction file always has a "biggest" spend;
+  // that is not a Baller.
+  if (s.txCount > 5 && biggestShare >= 0.5) {
+    return {
+      name: "The Baller",
+      tagline: "One purchase ate the year.",
+      summary: "A single transaction took half of everything you spent. Go big or go home, and you went big.",
     };
   }
   if (topCat === "Transfers") {
@@ -214,6 +246,14 @@ function pickPersona(
       summary: "Your money waits for Saturday. The week is for work, the weekend is for living.",
     };
   }
+  // Spent at least 1.5x what came in: a stronger Big Spender.
+  if (s.savingsRate <= -0.5) {
+    return {
+      name: "The GigaSpender",
+      tagline: "The money never stood a chance.",
+      summary: "You spent half as much again as everything that came in. Legendary. Terrifying. Legendary.",
+    };
+  }
   if (s.savingsRate < 0) {
     return {
       name: "The Big Spender",
@@ -226,6 +266,19 @@ function pickPersona(
     tagline: "No drama, just movement.",
     summary: "Balanced, consistent, unbothered. Your money moves, but it never panics.",
   };
+}
+
+/**
+ * The wild-spend badge for the biggest-spend slide. Tied to the real
+ * share of the year's spending one transaction took: null when the
+ * biggest spend is ordinary, a callout when it dominates the year.
+ */
+export function wildSpendBadge(s: Pick<BankStats, "biggestSpend" | "totalOut">): string | null {
+  if (!s.biggestSpend || s.totalOut <= 0) return null;
+  const share = Math.abs(s.biggestSpend.amount) / s.totalOut;
+  if (share >= 0.5) return "GIGASPEND";
+  if (share >= 0.25) return "WILD SPEND";
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
