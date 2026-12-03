@@ -2,3 +2,4 @@ node_modules/
 .next/
 tests/shots/
 *.log
+public/pdf.worker.min.mjs

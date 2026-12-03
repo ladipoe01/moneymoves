@@ -1,16 +1,18 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { ColumnMap } from "@/lib/csv";
-import { parseStatementCsv, csvHeaders } from "@/lib/csv";
+import type { ColumnMap, ParseResult } from "@/lib/csv";
+import { headersFromRows, parseStatementRows, splitCsv } from "@/lib/csv";
 import { computeStats, yearsInTxns } from "@/lib/stats";
 import type { BankStats, CurrencyCode, Txn } from "@/lib/types";
 import { CURRENCIES } from "@/lib/types";
 
 /**
- * Statement input. One way in: upload the CSV file. It is read with
- * FileReader and parsed right here in the browser. No upload, no server,
- * no /api endpoint — the statement never leaves the phone.
+ * Statement input. One way in: upload the file. It is read with
+ * FileReader and parsed right here in the browser — CSV, Excel (.xlsx
+ * / .xls) and PDF all go through the same in-browser parser. No
+ * upload, no server, no /api endpoint — the statement never leaves
+ * the phone.
  */
 export function UploadPanel({
   currency,
@@ -30,25 +32,36 @@ export function UploadPanel({
     notes: string[];
     rowCount: number;
   } | null>(null);
-  const [mapStep, setMapStep] = useState<{ text: string; headers: string[] } | null>(null);
+  const [mapStep, setMapStep] = useState<{ rows: string[][]; headers: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  function handleText(text: string) {
+  /** Shared landing for every format once it is parsed into a result. */
+  function handleResult(result: ParseResult, rowsForMap: string[][]) {
     setError(null);
     setMapStep(null);
-    if (!text.trim()) {
-      setError("That file looks empty. Try another export.");
+    setReview(null); // a new file replaces whatever the last one showed
+    if (result.refused) {
+      // Read but not trusted (the PDF balance check failed): show the
+      // guidance, never offer a manual map on numbers that don't add up.
+      setError(result.notes[0] ?? "That file didn't add up. Try a CSV or Excel export instead.");
       return;
     }
-    const result = parseStatementCsv(text);
     if (result.rows.length === 0 && !result.map) {
+      if (rowsForMap.length === 0) {
+        setError(
+          result.notes[0] ??
+            "We couldn't find any usable transactions in that file. Check it is a bank statement export and try again.",
+        );
+        return;
+      }
       // Auto-detect failed: offer the manual column-map step.
-      setMapStep({ text, headers: csvHeaders(text) });
+      setMapStep({ rows: rowsForMap, headers: headersFromRows(rowsForMap) });
       return;
     }
     if (result.rows.length === 0) {
       setError(
-        "We couldn't find any usable transactions in that file. Check it is a bank statement export (CSV) and try again.",
+        result.notes[0] ??
+          "We couldn't find any usable transactions in that file. Check it is a bank statement export and try again.",
       );
       return;
     }
@@ -65,13 +78,49 @@ export function UploadPanel({
     setReview({ txns, years, year: years[0], notes: result.notes, rowCount: result.rows.length });
   }
 
+  function handleText(text: string) {
+    setError(null);
+    setMapStep(null);
+    if (!text.trim()) {
+      setError("That file looks empty. Try another export.");
+      return;
+    }
+    const rows = splitCsv(text);
+    handleResult(parseStatementRows(rows), rows);
+  }
+
+  async function handleSpreadsheet(data: ArrayBuffer) {
+    const { workbookToRows } = await import("@/lib/xlsx");
+    const rows = workbookToRows(data);
+    handleResult(parseStatementRows(rows), rows);
+  }
+
+  async function handlePdf(data: ArrayBuffer) {
+    const { parseStatementPdf } = await import("@/lib/pdf");
+    const result = await parseStatementPdf(data);
+    handleResult(result, result.tableRows ?? []);
+  }
+
   function handleFile(file: File | undefined) {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
       setError("That file is over 10 MB. Export a smaller date range and try again.");
       return;
     }
+    const name = file.name.toLowerCase();
     const reader = new FileReader();
+    if (name.endsWith(".pdf")) {
+      reader.onload = () => handlePdf(reader.result as ArrayBuffer);
+      reader.onerror = () => setError("We couldn't read that file. Try again with another file.");
+      reader.readAsArrayBuffer(file);
+      return;
+    }
+    if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
+      reader.onload = () => handleSpreadsheet(reader.result as ArrayBuffer);
+      reader.onerror = () => setError("We couldn't read that file. Try again with another file.");
+      reader.readAsArrayBuffer(file);
+      return;
+    }
     reader.onload = () => handleText(String(reader.result ?? ""));
     reader.onerror = () => setError("We couldn't read that file. Try again with another file.");
     reader.readAsText(file);
@@ -109,7 +158,8 @@ export function UploadPanel({
             >
               <span className="font-display text-2xl font-black">Drop your statement here</span>
               <span className="mt-2 text-sm text-black/60 dark:text-white/60">
-                CSV export from OPay, PalmPay, GTBank, Access, Zenith, any bank. Or tap to
+                CSV, Excel (.xlsx) or PDF from OPay, PalmPay, GTBank, Access, Zenith, any
+                bank. PalmPay sends a PDF and OPay sends Excel, both work here. Or tap to
                 choose a file.
               </span>
               <span className="mm-grad mt-3 rounded-full px-4 py-2 font-mono text-xs font-bold tracking-wider text-white uppercase">
@@ -119,7 +169,7 @@ export function UploadPanel({
             <input
               ref={fileRef}
               type="file"
-              accept=".csv,.txt,text/csv"
+              accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/pdf"
               className="hidden"
               onChange={(e) => handleFile(e.target.files?.[0])}
             />
@@ -137,7 +187,7 @@ export function UploadPanel({
             <ColumnMapStep
               headers={mapStep.headers}
               onDone={(map, hasHeader) => {
-                const result = parseStatementCsv(mapStep.text, { manualMap: map, hasHeader });
+                const result = parseStatementRows(mapStep.rows, { manualMap: map, hasHeader });
                 setMapStep(null);
                 if (result.rows.length === 0) {
                   setError(
@@ -241,6 +291,7 @@ function ColumnMapStep({
     debit: -1,
     credit: -1,
     amount: -1,
+    type: -1,
   });
 
   const options = [
@@ -273,6 +324,7 @@ function ColumnMapStep({
             ["debit", "Debit (money out)"],
             ["credit", "Credit (money in)"],
             ["amount", "Single amount column (if no debit/credit)"],
+            ["type", "Type, Credit / Debit (if one amount column)"],
           ] as const
         ).map(([field, label]) => (
           <div key={field} className="flex items-center gap-2">
@@ -303,6 +355,7 @@ function ColumnMapStep({
                 credit: sel.credit,
                 balance: -1,
                 amount: sel.amount,
+                type: sel.type,
               },
               hasHeader,
             )

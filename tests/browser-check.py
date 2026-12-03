@@ -38,8 +38,18 @@ BIG_SPENDER_CSV = """Date,Description,Debit,Credit
 09/01/2026 20:00,SHOPRITE LEKKI,120000,
 """
 
+# Type column + dd-Mon-yyyy dates (the two parser gaps from Dec 3)
+TYPE_COLUMN_CSV = """Date,Description,Type,Amount
+05-Jan-2026,Salary,Credit,850000
+06-Jan-2026,SHOPRITE,Debit,42500
+07-Jan-2026,DSTV,Debit,15700
+"""
+
 def upload(page, csv_text):
     page.set_input_files("input[type=file]", tmp_csv(csv_text))
+
+def upload_file(page, path):
+    page.set_input_files("input[type=file]", path)
 
 def next_slide(page):
     page.click('button[aria-label="Next slide"]')
@@ -58,6 +68,11 @@ with sync_playwright() as p:
     check("no monthly totals tab", "Monthly totals" not in page.content())
     check("light background is white",
           page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)")
+    check("drop zone names CSV, Excel and PDF",
+          "Excel" in page.content() and "PDF" in page.content())
+    check("file input accepts xlsx and pdf",
+          ".xlsx" in page.get_attribute("input[type=file]", "accept")
+          and ".pdf" in page.get_attribute("input[type=file]", "accept"))
     check("upload CTA has gradient",
           "linear-gradient" in page.evaluate(
               "getComputedStyle([...document.querySelectorAll('span')].find(s => s.textContent.trim() === 'Choose file')).backgroundImage"))
@@ -111,6 +126,52 @@ with sync_playwright() as p:
     time.sleep(0.5)
     check("invalid file offers column map", "which column is which" in page.content().lower())
     check("no crash after invalid file", "MONEYMOVES" in page.content())
+
+    # Type column + dd-Mon-yyyy dates via upload (the two parser gaps)
+    upload(page, TYPE_COLUMN_CSV)
+    page.wait_for_selector("text=Found 3 transactions", timeout=5000)
+    check("type column + dd-Mon-yyyy parses", True)
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    check("type column story totals right",
+          page.evaluate("window.__mmPersona") == "The Foodie")
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # .xlsx via upload: OPay-style workbook, real Excel dates
+    upload_file(page, "/tmp/mm-opay.xlsx")
+    page.wait_for_selector("text=Found 4 transactions", timeout=8000)
+    check("xlsx upload parses", True)
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    check("xlsx story persona", page.evaluate("window.__mmPersona") == "The Generous One")
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # PalmPay PDF via upload: 8 rows, exact totals behind the story
+    upload_file(page, "/tmp/pdf-probe/palmpay.pdf")
+    page.wait_for_selector("text=Found 8 transactions", timeout=8000)
+    check("palmpay pdf upload parses", True)
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    check("palmpay pdf story persona", page.evaluate("window.__mmPersona") == "The Steady Hand")
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # OPay PDF via upload: wrapped narration merges into one row
+    upload_file(page, "/tmp/pdf-probe/opay.pdf")
+    page.wait_for_selector("text=Found 6 transactions", timeout=8000)
+    check("opay pdf upload parses", True)
+
+    # Corrupt PDF: refused with guidance, no story, no crash
+    upload_file(page, "/tmp/pdf-probe/corrupt.pdf")
+    time.sleep(1.5)
+    check("corrupt pdf refused with guidance", "didn't add up" in page.content())
+    check("no story after corrupt pdf", "Found" not in page.inner_text("body"))
+    check("no crash after corrupt pdf", "MONEYMOVES" in page.content())
 
     # Desktop landing shots
     page.set_viewport_size({"width": 1280, "height": 800})

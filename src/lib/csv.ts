@@ -9,7 +9,9 @@
  * Zenith and friends):
  *  - header or headerless files; auto-detect date / narration / debit /
  *    credit / balance columns by header name or by cell content
- *  - dd/mm/yyyy, dd-mm-yyyy, yyyy-mm-dd and "12 Jan 2026" dates
+ *  - dd/mm/yyyy, dd-mm-yyyy, yyyy-mm-dd, "12 Jan 2026" and "05-Jan-2026" dates
+ *  - a Type / Direction column (Credit/Debit, CR/DR) that sets the sign of
+ *    a single Amount column
  *  - ₦ / $ symbols, comma and space thousand separators, (1,000) negatives
  *  - quoted fields containing commas
  *  - if auto-detect fails, the caller can pass an explicit column map
@@ -24,6 +26,8 @@ export interface ColumnMap {
   balance: number;
   /** -1 when the export has a single signed amount column instead of debit/credit. */
   amount: number;
+  /** -1 when there is no Type/Direction column (Credit/Debit, CR/DR). */
+  type: number;
 }
 
 export interface ParseResult {
@@ -36,6 +40,12 @@ export interface ParseResult {
   notes: string[];
   /** Rows skipped because they had no usable date or amount. */
   skipped: number;
+  /** True when the file was read but refused: the numbers did not add
+   *  up, so no story is offered. The note explains what to do instead. */
+  refused?: boolean;
+  /** The raw table rows behind this result (PDF path), so the manual
+   *  column-map step can offer them when auto-detect fails. */
+  tableRows?: string[][];
 }
 
 export interface ParsedRow {
@@ -130,10 +140,28 @@ export function parseDateCell(raw: string): Date | null {
     const d = new Date(+m[3], MONTHS[m[2].toLowerCase()], +m[1]);
     if (isValidDate(d, +m[3], MONTHS[m[2].toLowerCase()], +m[1])) return d;
   }
+  // 05-Jan-2026 / 05/Jan/2026 — dd-Mon-yyyy, common on Nigerian statements
+  m = s.match(/^(\d{1,2})[-/]([A-Za-z]{3,9})[-/](\d{2,4})/);
+  if (m && MONTHS[m[2].toLowerCase()] !== undefined) {
+    let year = +m[3];
+    if (year < 100) year += 2000;
+    const d = new Date(year, MONTHS[m[2].toLowerCase()], +m[1]);
+    if (isValidDate(d, year, MONTHS[m[2].toLowerCase()], +m[1])) return d;
+  }
   m = s.match(/^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})/);
   if (m && MONTHS[m[1].toLowerCase()] !== undefined) {
     const d = new Date(+m[3], MONTHS[m[1].toLowerCase()], +m[2]);
     if (isValidDate(d, +m[3], MONTHS[m[1].toLowerCase()], +m[2])) return d;
+  }
+  // Bare Excel serial date (36526 = 2000-01-01 .. 73415 = 2100-12-31).
+  // Only reached for a cell in the date column, so a bare 5-digit
+  // number here is a date, not an amount.
+  if (/^\d{5}$/.test(s)) {
+    const serial = +s;
+    if (serial >= 36526 && serial <= 73415) {
+      const d = new Date(Math.round((serial - 25569) * 86400 * 1000));
+      if (!Number.isNaN(d.getTime())) return d;
+    }
   }
   return null;
 }
@@ -224,6 +252,12 @@ const HEADER_HINTS: { key: keyof ColumnMap; patterns: RegExp[] }[] = [
     patterns: [/narration/i, /description/i, /details/i, /particulars/i, /remarks/i, /transaction.?details/i, /memo/i],
   },
   {
+    // Type comes before debit/credit: a "DR/CR" header must land here,
+    // not be claimed as the debit column by the /\bdr\b/ hint below.
+    key: "type",
+    patterns: [/^type$/i, /direction/i, /\bdr\s*\/\s*cr\b/i, /\bcr\s*\/\s*dr\b/i, /debit.?credit/i, /transaction.?type/i, /^drcr$/i, /^crdr$/i],
+  },
+  {
     key: "debit",
     patterns: [/^debit/i, /withdrawal/i, /money.?out/i, /\bdr\b/i, /debit.?amount/i],
   },
@@ -241,6 +275,14 @@ const HEADER_HINTS: { key: keyof ColumnMap; patterns: RegExp[] }[] = [
   },
 ];
 
+/** True when a cell reads as a direction word (Credit/Debit, CR/DR). */
+export function parseTypeCell(raw: string): "in" | "out" | null {
+  const s = raw.trim().toLowerCase();
+  if (s === "credit" || s === "cr" || s === "c" || s === "in") return "in";
+  if (s === "debit" || s === "dr" || s === "d" || s === "out") return "out";
+  return null;
+}
+
 function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; notes: string[] } {
   const notes: string[] = [];
   if (rows.length === 0) return { map: null, header: false, notes };
@@ -252,18 +294,48 @@ function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; 
 
   const dataRows = looksLikeHeader ? rows.slice(1) : rows;
   const colCount = Math.max(...rows.map((r) => r.length));
-  const map: ColumnMap = { date: -1, narration: -1, debit: -1, credit: -1, balance: -1, amount: -1 };
+  const map: ColumnMap = { date: -1, narration: -1, debit: -1, credit: -1, balance: -1, amount: -1, type: -1 };
+  const taken = new Set<number>();
 
   if (looksLikeHeader) {
     for (let c = 0; c < colCount; c++) {
       const h = (first[c] ?? "").trim();
       for (const hint of HEADER_HINTS) {
-        if (map[hint.key] === -1 && hint.patterns.some((p) => p.test(h))) {
+        // One column, one job: a "DR/CR" header is the type column,
+        // never also the debit column.
+        if (!taken.has(c) && map[hint.key] === -1 && hint.patterns.some((p) => p.test(h))) {
           map[hint.key] = c;
+          taken.add(c);
         }
       }
     }
     notes.push("Columns read from your file's header row.");
+  }
+
+  // Content-based fallback for a Type/Direction column (Credit/Debit, CR/DR).
+  if (map.type === -1) {
+    let best = -1;
+    let bestScore = 0;
+    for (let c = 0; c < colCount; c++) {
+      if (taken.has(c) || c === map.date) continue;
+      let hits = 0;
+      let total = 0;
+      for (const r of dataRows.slice(0, 40)) {
+        const cell = (r[c] ?? "").trim();
+        if (!cell) continue;
+        total++;
+        if (parseTypeCell(cell)) hits++;
+      }
+      const score = total === 0 ? 0 : hits / total;
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    if (bestScore >= 0.5) {
+      map.type = best;
+      taken.add(best);
+    }
   }
 
   // Content-based fallback / confirmation for the date column.
@@ -286,7 +358,7 @@ function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; 
   // Content-based fallback for amount columns.
   const amountCols: { col: number; score: number }[] = [];
   for (let c = 0; c < colCount; c++) {
-    if (c === map.date) continue;
+    if (c === map.date || c === map.type) continue;
     const s = amountLikeness(dataRows, c);
     if (s >= 0.5) amountCols.push({ col: c, score: s });
   }
@@ -304,7 +376,11 @@ function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; 
       notes.push("Debit / credit columns were guessed from the numbers — check them below.");
     } else if (amountCols.length === 1) {
       map.amount = amountCols[0].col;
-      notes.push("One amount column found — its sign decides in vs out.");
+      notes.push(
+        map.type !== -1
+          ? "One amount column found — the Type column says which rows are money in vs out."
+          : "One amount column found — its sign decides in vs out.",
+      );
     }
   } else if (map.balance === -1 && amountCols.length >= 3) {
     const sorted = [...amountCols].sort((a, b) => a.col - b.col);
@@ -316,7 +392,7 @@ function detectMap(rows: string[][]): { map: ColumnMap | null; header: boolean; 
     let best = -1;
     let bestLen = 0;
     for (let c = 0; c < colCount; c++) {
-      if (c === map.date || c === map.debit || c === map.credit || c === map.balance || c === map.amount) continue;
+      if (c === map.date || c === map.debit || c === map.credit || c === map.balance || c === map.amount || c === map.type) continue;
       let len = 0;
       let n = 0;
       for (const r of dataRows.slice(0, 40)) {
@@ -351,7 +427,12 @@ export interface ParseOptions {
 /** Parse statement CSV text into rows. Never throws on bad input — a
  *  file with no usable rows returns an empty rows array plus notes. */
 export function parseStatementCsv(text: string, opts: ParseOptions = {}): ParseResult {
-  const allRows = splitCsv(text);
+  return parseStatementRows(splitCsv(text), opts);
+}
+
+/** Parse already-split statement rows (CSV text, an Excel sheet, a PDF
+ *  table) into rows. Same engine, same rules, whatever the source. */
+export function parseStatementRows(allRows: string[][], opts: ParseOptions = {}): ParseResult {
   const notes: string[] = [];
   if (allRows.length === 0) {
     return { rows: [], map: null, autoDetected: false, notes: ["That file looks empty."], skipped: 0 };
@@ -399,6 +480,13 @@ export function parseStatementCsv(text: string, opts: ParseOptions = {}): ParseR
     let amount: number | null = null;
     if (map.amount !== -1) {
       amount = parseAmountCell(r[map.amount] ?? "");
+      // A Type/Direction column decides the sign of a single Amount column:
+      // "Debit"/"DR" rows are money out even when the amount is unsigned.
+      if (amount !== null && map.type !== -1) {
+        const dir = parseTypeCell(r[map.type] ?? "");
+        if (dir === "in") amount = Math.abs(amount);
+        else if (dir === "out") amount = -Math.abs(amount);
+      }
     } else {
       const d = map.debit !== -1 ? parseAmountCell(r[map.debit] ?? "") : null;
       const c = map.credit !== -1 ? parseAmountCell(r[map.credit] ?? "") : null;
@@ -429,14 +517,18 @@ export function parseStatementCsv(text: string, opts: ParseOptions = {}): ParseR
   return { rows, map, autoDetected, notes, skipped };
 }
 
-/** Header labels for the manual column-map step. */
-export function csvHeaders(text: string): string[] {
-  const rows = splitCsv(text);
+/** Header labels for the manual column-map step, from split rows. */
+export function headersFromRows(rows: string[][]): string[] {
   if (rows.length === 0) return [];
   const first = rows[0];
   const looksLikeHeader = first.some((c) =>
-    /date|narration|description|debit|credit|balance|amount/i.test(c),
+    /date|narration|description|debit|credit|balance|amount|type/i.test(c),
   );
   if (looksLikeHeader) return first.map((c) => c.trim());
   return first.map((_, i) => `Column ${i + 1}`);
+}
+
+/** Header labels for the manual column-map step. */
+export function csvHeaders(text: string): string[] {
+  return headersFromRows(splitCsv(text));
 }
