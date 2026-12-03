@@ -49,14 +49,14 @@ check("Excel serial 46027 parses", parseDateCell("46027")?.toDateString(), "Mon 
 
 // --- Delimiter detection: comma, semicolon and tab exports --- 
 const semicolon = parseStatementCsv(
-  "Date;Description;Debit;Credit\\n05-Jan-2026;Salary;--;850000\\n06-Jan-2026;SHOPRITE;42500;--",
+  "Date;Description;Debit;Credit\n05-Jan-2026;Salary;--;850000\n06-Jan-2026;SHOPRITE;42500;--",
 );
 check("semicolon CSV rows", semicolon.rows.length, 2);
 check("semicolon CSV income", totals(semicolon.rows).totalIn, 850000);
 check("semicolon CSV spending", totals(semicolon.rows).totalOut, 42500);
 
 const tabbed = parseStatementCsv(
-  "Date\\tDescription\\tDebit\\tCredit\\n05-Jan-2026\\tSalary\\t--\\t850000\\n06-Jan-2026\\tSHOPRITE\\t42500\\t--",
+  "Date\tDescription\tDebit\tCredit\n05-Jan-2026\tSalary\t--\t850000\n06-Jan-2026\tSHOPRITE\t42500\t--",
 );
 check("tab CSV rows", tabbed.rows.length, 2);
 check("tab CSV income", totals(tabbed.rows).totalIn, 850000);
