@@ -107,11 +107,11 @@ function spendThresholdJoke(amount: number): string {
  * transfers, so a twice-sent-to name never gets it.
  */
 function recipientLine(count: number): string {
-  if (count >= 50) return "You two are basically in a relationship now.";
-  if (count >= 20) return "You send money here so often it should be a standing order.";
-  if (count >= 5) return "A regular. The bank knows this name by heart now.";
-  if (count >= 2) return "A few times now. This one is sticking around.";
-  return "Just once, but once was enough to make the top 10.";
+  if (count >= 50) return "At this point, it is a relationship.";
+  if (count >= 20) return "A standing order would be easier.";
+  if (count >= 5) return "A regular now. The bank knows the drill.";
+  if (count >= 2) return "Not a one-off anymore.";
+  return "One transfer made the list.";
 }
 
 function recipientFooter(rank: number): string {
@@ -286,8 +286,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
               IN BANKING
             </h2>
             <p className="mt-4 max-w-md text-lg leading-snug text-white/85">
-              {s.txCount.toLocaleString()} transactions. One story. This is what your money did in{" "}
-              {s.year}.
+              {s.txCount.toLocaleString()} transactions. Your {s.year}, in money.
             </p>
           </div>
           <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
@@ -311,7 +310,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
           <div>
             <BigNumber value={s.totalIn} currency={c} />
             <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
-              came into your account in {s.year}. Salary, transfers, all of it.
+              All the money that landed in your account.
             </p>
           </div>
           <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
@@ -335,7 +334,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
           <div>
             <BigNumber value={s.totalOut} currency={c} />
             <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
-              went back out again. Every bolt, every DSTV, every transfer.
+              Every payment, transfer and cash-out.
             </p>
           </div>
           <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
@@ -384,8 +383,8 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
           </div>
           {s.fromMonthlyTotals ? (
             <LockedCard
-              title="Upload a statement to unlock this one"
-              body="Monthly totals tell us how much moved, not what it was spent on. Drop in a CSV and this slide fills itself in."
+              title="More detail needed"
+              body="Upload transaction-level data to see your spending categories."
             />
           ) : (
             <div className="w-full max-w-lg space-y-4">
@@ -540,7 +539,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
           ) : (
             <LockedCard
               title="Upload a statement to unlock this one"
-              body="Your most-visited merchant is in the transaction detail. Monthly totals can't see it."
+              body="Transaction-level data is needed to show your top merchant."
             />
           )}
           <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
@@ -574,7 +573,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
           ) : (
             <LockedCard
               title="No transfers with a name found"
-              body="This slide lights up when your statement has transfers to a named person. Monthly totals can't see them."
+              body="We need transaction details to identify named recipients."
             />
           )}
           <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
@@ -598,7 +597,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
           {s.lateNightShare === null ? (
             <LockedCard
               title="No time data in this statement"
-              body="Your export didn't include transaction times, so we can't tell what moved after midnight. OPay and PalmPay exports usually do."
+              body="This statement has no transaction times, so late-night spending is hidden."
             />
           ) : (
             <div>
@@ -606,7 +605,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
                 <CountUp value={s.lateNightShare * 100} format={(n) => `${n.toFixed(1)}%`} />
               </div>
               <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
-                of your spending happened between midnight and 5am. The night shift is real.
+                of your spending happened between midnight and 5am.
               </p>
             </div>
           )}
@@ -697,7 +696,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
               </div>
             </div>
             <p className="mt-3 max-w-md text-xl leading-snug font-medium text-white/90">
-              {s.grade.persona.tagline} {s.grade.persona.summary}
+              {s.grade.persona.tagline}
             </p>
             <div className="mt-5 grid max-w-md grid-cols-2 gap-2">
               {(
@@ -720,7 +719,7 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
               ))}
             </div>
             <p className="mt-3 font-mono text-[11px] font-bold tracking-wider uppercase opacity-70">
-              Score from savings rate, consistency, category balance, late-night discipline
+              Based on saving, consistency, balance and timing
             </p>
           </div>
           <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
