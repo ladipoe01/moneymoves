@@ -47,6 +47,21 @@ check("12 Jan 2026 still parses", parseDateCell("12 Jan 2026")?.toDateString(), 
 check("05/01/2026 still parses", parseDateCell("05/01/2026")?.toDateString(), "Mon Jan 05 2026");
 check("Excel serial 46027 parses", parseDateCell("46027")?.toDateString(), "Mon Jan 05 2026");
 
+// --- Delimiter detection: comma, semicolon and tab exports --- 
+const semicolon = parseStatementCsv(
+  "Date;Description;Debit;Credit\\n05-Jan-2026;Salary;--;850000\\n06-Jan-2026;SHOPRITE;42500;--",
+);
+check("semicolon CSV rows", semicolon.rows.length, 2);
+check("semicolon CSV income", totals(semicolon.rows).totalIn, 850000);
+check("semicolon CSV spending", totals(semicolon.rows).totalOut, 42500);
+
+const tabbed = parseStatementCsv(
+  "Date\\tDescription\\tDebit\\tCredit\\n05-Jan-2026\\tSalary\\t--\\t850000\\n06-Jan-2026\\tSHOPRITE\\t42500\\t--",
+);
+check("tab CSV rows", tabbed.rows.length, 2);
+check("tab CSV income", totals(tabbed.rows).totalIn, 850000);
+check("tab CSV spending", totals(tabbed.rows).totalOut, 42500);
+
 // --- Type column: Credit/Debit words, unsigned amounts ---
 const t1 = parseStatementCsv(
   "Date,Description,Type,Amount\n05-Jan-2026,Salary,Credit,850000\n06-Jan-2026,SHOPRITE,Debit,42500\n07-Jan-2026,DSTV,Debit,15700\n",
