@@ -9,7 +9,7 @@ import type { Review } from "./UploadPanel";
 import { buildSlides } from "./slides";
 import { ShareCard } from "./ShareCard";
 import { ThemeToggle } from "@/lib/theme-mode";
-import { EASE_IN_OUT, EASE_IN_OUT_CSS, BG_FADE_MS, SLIDE_MS } from "@/lib/motion";
+import { EASE_IN_OUT, EASE_IN_OUT_CSS, SLIDE_MS } from "@/lib/motion";
 import {
   SoundtrackEngine,
   moodForPersona,
@@ -30,7 +30,6 @@ export function StoryPlayer({
   year,
   years,
   onYearChange,
-  onCurrencyChange,
   sheets,
   sheetIndex,
   onSheetChange,
@@ -44,7 +43,6 @@ export function StoryPlayer({
   year: number;
   years: number[];
   onYearChange: (y: number) => void;
-  onCurrencyChange: (c: CurrencyCode) => void;
   /** Accounts in the uploaded file (one entry for a single-sheet file). */
   sheets: { name: string; summary: string }[];
   sheetIndex: number;
