@@ -88,6 +88,18 @@ function SampleBadge() {
   );
 }
 
+function spendThresholdJoke(amount: number): string {
+  if (amount >= 5_000_000) return "₦5m in one move. Your account needs a minute.";
+  if (amount >= 1_000_000) return "That's a whole million leaving in one go.";
+  if (amount >= 500_000) return "Your bank app probably asked, are you sure?";
+  if (amount >= 100_000) return "That was not a small small transaction.";
+  if (amount >= 50_000) return "A quick tap with serious consequences.";
+  if (amount >= 10_000) return "The little expenses are not looking little.";
+  if (amount >= 1_000) return "Even the small moves made the highlight reel.";
+  return "Every naira has a story.";
+}
+
+
 /**
  * The playful line on a recipient or merchant detail. Count only, never
  * the person's name or any real detail, so the same lines fit any
@@ -429,14 +441,14 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
               )}
               <BigNumber value={Math.abs(s.biggestSpend.amount)} currency={c} />
               <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
-                on {s.biggestSpend.narration || "one transaction"} —{" "}
+                on {s.biggestSpend.narration || "one transaction"}.{" "}
                 {s.biggestSpend.date.toLocaleDateString("en-GB", {
                   day: "numeric",
                   month: "long",
                   year: "numeric",
-                })}
-                . The music gets louder here for a reason.
+                })}.
               </p>
+              <p className="mt-3 text-lg font-bold text-white"> {spendThresholdJoke(Math.abs(s.biggestSpend.amount))}</p>
             </div>
           ) : (
             <LockedCard
