@@ -15,10 +15,26 @@ Measures real geometry in Firefox (390px) instead of eyeballing:
 Run: ~/workspace/shot-venv/bin/python tests/detail-fix-check.py
 Dev server must be up on http://localhost:3101.
 """
-import re, tempfile, pathlib, time, sys
+import re, tempfile, pathlib, time, sys, os
+from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
-BASE = "http://localhost:3101"
+BASE = os.environ.get("MM_BASE", "http://localhost:3101")
+LIVE = BASE.startswith("https://")
+
+def new_page(browser, viewport):
+    """Live (https) runs go through the egress proxy with its CA, which
+    headless Firefox does not trust: ignore cert errors there."""
+    if LIVE:
+        u = urlparse(os.environ.get("https_proxy", ""))
+        ctx = browser.new_context(
+            viewport=viewport,
+            ignore_https_errors=True,
+            proxy={"server": f"{u.scheme}://{u.hostname}:{u.port}",
+                   "username": u.username, "password": u.password},
+        )
+        return ctx.new_page()
+    return browser.new_page(viewport=viewport)
 SHOTS = pathlib.Path(__file__).parent / "shots"
 SHOTS.mkdir(exist_ok=True)
 results = []
@@ -145,7 +161,7 @@ def detail_composition(m, prefix):
 
 with sync_playwright() as p:
     browser = p.firefox.launch()
-    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page = new_page(browser, {"width": 390, "height": 844})
     page.goto(BASE, wait_until="networkidle")
 
     # ---------- Low-count detail (2 transfers): the case Enoch called ass ----------
@@ -213,7 +229,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "fix-detail-once-390.png"))
 
     # ---------- Desktop 1280px: header must not overlap either ----------
-    page2 = browser.new_page(viewport={"width": 1280, "height": 800})
+    page2 = new_page(browser, {"width": 1280, "height": 800})
     page2.goto(BASE, wait_until="networkidle")
     upload(page2, TOP_CSV)
     wait_story(page2)
