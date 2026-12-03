@@ -58,6 +58,27 @@ BALLER_CSV = """Date,Description,Debit,Credit
 12/01/2026 12:00,AMAZON ORDER,75000,
 """
 
+# Top 10 recipients: 12 people, one twice, plus airtime and betting
+# that must never count as recipients.
+TOP_RECIPIENTS_CSV = """Date,Description,Debit,Credit
+05/01/2026 09:12,Salary,,2000000
+06/01/2026 12:00,Transfer to Chidi Eze | OPay | 9011111111,120000,
+07/01/2026 12:00,Transfer to Chidi Eze | OPay | 9011111111,30000,
+08/01/2026 12:00,Transfer to Funke Ade,110000,
+09/01/2026 12:00,Transfer to Tunde Bakare,100000,
+12/01/2026 12:00,Airtime | 9011111111 | MTN,5000,
+13/01/2026 12:00,Betting | 9011111111 | SPORTYBET,8000,
+14/01/2026 12:00,Transfer to Ngozi Obi,90000,
+15/01/2026 12:00,Transfer to Emeka Nwosu,80000,
+16/01/2026 12:00,Transfer to Aisha Bello,70000,
+19/01/2026 12:00,Transfer to Yusuf Danladi,60000,
+20/01/2026 12:00,Transfer to Kemi Alao,50000,
+21/01/2026 12:00,Transfer to Ibrahim Musa,40000,
+22/01/2026 12:00,Transfer to Tolu Ajayi,30000,
+23/01/2026 12:00,Transfer to Sade Ogun,20000,
+26/01/2026 12:00,Transfer to Bola Adeyemi,10000,
+"""
+
 # A different imaginary bank: different header names, different column
 # order, header on row 1, one Amount + Type column.
 NORDBANK_CSV = """Posting Date,Details,Amount,Type
@@ -133,6 +154,17 @@ with sync_playwright() as p:
     time.sleep(2)  # let the count-up finish
     check("biggest spend slide shows 142,000", "142,000" in page.inner_text("body"))
     page.screenshot(path=str(SHOTS / "story-biggest-390.png"))
+    # New slide, right after biggest spend: Top 10 recipients. The
+    # sample has two: Adaeze Okafor (125,000 over 2 transfers) and Mama.
+    next_slide(page)
+    page.wait_for_selector("text=Top 10 people you sent money to", timeout=8000)
+    time.sleep(1)
+    body = page.inner_text("body")
+    check("recipients slide shows Adaeze Okafor", "Adaeze Okafor" in body)
+    check("recipients slide shows 125,000", "125,000" in body)
+    check("recipients slide shows 2 transfers", "2 transfers" in body)
+    check("recipients slide shows Mama", "Mama" in body)
+    page.screenshot(path=str(SHOTS / "story-recipients-390.png"))
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
     check("back on landing", "MONEYMOVES" in page.content())
@@ -180,6 +212,35 @@ with sync_playwright() as p:
     time.sleep(2)
     check("biggest spend slide shows 350,000", "350,000" in page.inner_text("body"))
     check("gigaspend badge shows", "GIGASPEND" in page.inner_text("body"))
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Top 10 recipients: 12 people, one twice, airtime and betting that
+    # must never count. Story is 13 slides with transfers; the slide
+    # sits right after biggest spend.
+    upload(page, TOP_RECIPIENTS_CSV)
+    page.wait_for_selector("text=Found 16 transactions", timeout=5000)
+    page.click("text=Play my 2026 story")
+    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    time.sleep(1)
+    check("recipients story has 13 slides", "1 / 13" in page.inner_text("body"))
+    for _ in range(6):
+        next_slide(page)
+    page.wait_for_selector("text=Top 10 people you sent money to", timeout=8000)
+    time.sleep(1)
+    body = page.inner_text("body")
+    check("recipients rank 1 is Chidi Eze", "1. Chidi Eze" in body)
+    check("recipients rank 1 total 150,000", "150,000" in body)
+    check("recipients rank 1 count 2", "2 transfers" in body)
+    check("recipients rank 2 is Funke Ade", "2. Funke Ade" in body)
+    check("recipients rank 10 is Tolu Ajayi", "10. Tolu Ajayi" in body)
+    check("recipients 11th cut (Sade Ogun)", "Sade Ogun" not in body)
+    check("recipients 12th cut (Bola Adeyemi)", "Bola Adeyemi" not in body)
+    check("recipients exclude airtime and betting",
+          "AIRTIME" not in body and "SPORTYBET" not in body)
+    check("recipients ranked largest first",
+          body.index("Chidi Eze") < body.index("Funke Ade") < body.index("Tolu Ajayi"))
+    page.screenshot(path=str(SHOTS / "story-recipients-top10-390.png"))
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
@@ -238,6 +299,9 @@ with sync_playwright() as p:
     page.click("text=Play my 2026 story")
     page.wait_for_selector("text=YOUR YEAR", timeout=5000)
     time.sleep(1)
+    # No "Transfer to" rows in NordBank: the Top 10 slide is skipped,
+    # so the story stays 12 slides.
+    check("no-transfer story has 12 slides", "1 / 12" in page.inner_text("body"))
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 

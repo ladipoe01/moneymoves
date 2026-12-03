@@ -33,7 +33,7 @@ export function StoryPlayer({
   isSample: boolean;
   onClose: () => void;
 }) {
-  const slides = useMemo(() => buildSlides(), []);
+  const slides = useMemo(() => buildSlides(stats), [stats]);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(() => loadMuted());

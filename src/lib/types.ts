@@ -66,6 +66,13 @@ export interface ContactStat {
   count: number;
 }
 
+/** One recipient of "Transfer to" spending: total sent + transfer count. */
+export interface RecipientStat {
+  name: string;
+  total: number;
+  count: number;
+}
+
 export interface MonthStat {
   month: number; // 0–11
   label: string;
@@ -100,6 +107,8 @@ export interface BankStats {
   busiestMonth: MonthStat | null;
   topMerchant: MerchantStat | null;
   topContact: ContactStat | null;
+  /** Top 10 recipients of "Transfer to" spending, ranked by total sent. */
+  topRecipients: RecipientStat[];
   lateNightShare: number | null; // share of out-spend 00:00–04:59, null when no time data
   lateNightTotal: number;
   weekendShare: number; // share of out-spend on Sat/Sun

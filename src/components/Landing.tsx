@@ -62,7 +62,7 @@ export function Landing({
           HERE IS HOW.
         </h1>
         <p className="mt-5 max-w-xl text-center text-lg leading-relaxed text-black/70 dark:text-white/70">
-          Upload your bank statement, CSV, Excel or PDF, and get a 12-slide story of your
+          Upload your bank statement, CSV, Excel or PDF, and get a 13-slide story of your
           year: what came in, what went out, your biggest spend, your late nights, your
           Bank Score and your persona.
         </p>

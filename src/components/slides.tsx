@@ -9,10 +9,11 @@ import { EASE_IN_OUT } from "@/lib/motion";
 import { CountUp } from "./CountUp";
 
 /**
- * The 12-slide story. Flat editorial slides: one accent colour each, white
- * ink on the colour, Archivo 900 numbers, JetBrains Mono kickers, ghost
- * words, film grain. Slides that need transaction-level detail show a
- * "locked" card when the story came from monthly totals only.
+ * The 13-slide story (12 always, plus a Top 10 recipients slide whenever
+ * the statement has "Transfer to" rows). Flat editorial slides: one accent
+ * colour each, white ink on the colour, Archivo 900 numbers, JetBrains
+ * Mono kickers, ghost words, film grain. Slides that need transaction-level
+ * detail show a "locked" card when the story came from monthly totals only.
  */
 
 export interface SlideDef {
@@ -75,8 +76,8 @@ function SampleBadge() {
   );
 }
 
-export function buildSlides(): SlideDef[] {
-  return [
+export function buildSlides(stats?: BankStats): SlideDef[] {
+  const slides: SlideDef[] = [
     {
       id: "cover",
       accent: "#0D9488",
@@ -273,6 +274,54 @@ export function buildSlides(): SlideDef[] {
       ),
     },
     {
+      id: "recipients",
+      accent: "#DB2777",
+      accentDark: "#9D174D",
+      intensity: 0.6,
+      render: (s, c, isSample) => (
+        <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
+          <Ghost>TOP 10</Ghost>
+          <div className="flex items-center justify-between">
+            <Kicker>06 · Top 10 people you sent money to</Kicker>
+            {isSample && <SampleBadge />}
+          </div>
+          <div className="w-full max-w-lg space-y-2.5">
+            {s.topRecipients.map((r, i) => {
+              const max = s.topRecipients[0]?.total ?? 1;
+              return (
+                <motion.div key={r.name.toLowerCase()} {...fadeUp} transition={{ ...fadeUp.transition, delay: 0.1 + i * 0.07 }}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate font-display text-base font-black md:text-lg">
+                      {i + 1}. {r.name}
+                    </span>
+                    <span className="shrink-0 font-mono text-sm font-bold">
+                      {formatMoney(r.total, c)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/25">
+                      <motion.div
+                        className="h-full rounded-full bg-white"
+                        initial={{ width: 0 }}
+                        animate={{ width: `${(r.total / max) * 100}%` }}
+                        transition={{ duration: 1.0, ease: EASE_IN_OUT, delay: 0.25 + i * 0.07 }}
+                      />
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] font-bold opacity-80">
+                      {r.count} transfer{r.count === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+          <p className="font-mono text-xs font-bold tracking-widest uppercase opacity-70">
+            Your most-sent-to people
+          </p>
+        </div>
+      ),
+    },
+    {
       id: "month",
       accent: "#2E7D32",
       accentDark: "#1B4D1F",
@@ -281,7 +330,7 @@ export function buildSlides(): SlideDef[] {
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
           <Ghost>{s.busiestMonth ? MONTH_SHORT[s.busiestMonth.month].toUpperCase() : "YEAR"}</Ghost>
           <div className="flex items-center justify-between">
-            <Kicker>06 · Busiest month</Kicker>
+            <Kicker>07 · Busiest month</Kicker>
             {isSample && <SampleBadge />}
           </div>
           <div>
@@ -325,7 +374,7 @@ export function buildSlides(): SlideDef[] {
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
           <Ghost>FAVE</Ghost>
           <div className="flex items-center justify-between">
-            <Kicker>07 · Most frequent merchant</Kicker>
+            <Kicker>08 · Most frequent merchant</Kicker>
             {isSample && <SampleBadge />}
           </div>
           {s.topMerchant ? (
@@ -359,7 +408,7 @@ export function buildSlides(): SlideDef[] {
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
           <Ghost>PLUG</Ghost>
           <div className="flex items-center justify-between">
-            <Kicker>08 · Top contact</Kicker>
+            <Kicker>09 · Top contact</Kicker>
             {isSample && <SampleBadge />}
           </div>
           {s.topContact ? (
@@ -393,7 +442,7 @@ export function buildSlides(): SlideDef[] {
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
           <Ghost>2 AM</Ghost>
           <div className="flex items-center justify-between">
-            <Kicker>09 · After midnight</Kicker>
+            <Kicker>10 · After midnight</Kicker>
             {isSample && <SampleBadge />}
           </div>
           {s.lateNightShare === null ? (
@@ -426,7 +475,7 @@ export function buildSlides(): SlideDef[] {
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
           <Ghost>WKD</Ghost>
           <div className="flex items-center justify-between">
-            <Kicker>10 · Weekend vs weekday</Kicker>
+            <Kicker>11 · Weekend vs weekday</Kicker>
             {isSample && <SampleBadge />}
           </div>
           {s.fromMonthlyTotals ? (
@@ -480,7 +529,7 @@ export function buildSlides(): SlideDef[] {
         <div className="relative flex h-full flex-col justify-between p-6 md:p-10">
           <Ghost>{s.grade.letter}</Ghost>
           <div className="flex items-center justify-between">
-            <Kicker>11 · Your Bank Score</Kicker>
+            <Kicker>12 · Your Bank Score</Kicker>
             {isSample && <SampleBadge />}
           </div>
           <div>
@@ -531,4 +580,10 @@ export function buildSlides(): SlideDef[] {
       ),
     },
   ];
+  // No "Transfer to" rows, no Top 10 slide: the story stays 12 slides
+  // and never renders an empty ranked list.
+  if (!stats || stats.topRecipients.length === 0) {
+    return slides.filter((s) => s.id !== "recipients");
+  }
+  return slides;
 }

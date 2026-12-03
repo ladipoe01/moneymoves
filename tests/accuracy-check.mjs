@@ -24,6 +24,9 @@
  * - negative net: no NaN, score floored, honest persona
  * - the new personas (Ghost, Vampire, Baller, GigaSpender) fire on real
  *   thresholds, and the old eight still work
+ * - top 10 recipients: "Transfer to X" out rows only, ranked by total
+ *   sent, capped at 10, ties in first-seen order, airtime/betting/fees
+ *   never count, empty when there are no transfers at all
  *
  * Run: npx tsx tests/accuracy-check.mjs   (via `npm test`)
  * Exit 0 = all checks pass.
@@ -332,6 +335,85 @@ check("weekend warrior still works", warrior.grade.persona.name, "The Weekend Wa
 check("wild badge none", wildSpendBadge({ biggestSpend: { amount: -10000 }, totalOut: 100000 }), null);
 check("wild badge wild", wildSpendBadge({ biggestSpend: { amount: -30000 }, totalOut: 100000 }), "WILD SPEND");
 check("wild badge giga", wildSpendBadge({ biggestSpend: { amount: -60000 }, totalOut: 100000 }), "GIGASPEND");
+
+// ------------------------------------------------------------------
+// Top 10 recipients: "Transfer to X" out rows only, ranked by total
+// sent. Fictional names throughout.
+// ------------------------------------------------------------------
+import { extractRecipient } from "../src/lib/stats.ts";
+
+check("recipient plain", extractRecipient("Transfer to Adaeze Okafor"), "Adaeze Okafor");
+check("recipient cuts bank clutter", extractRecipient("Transfer to Adaeze Okafor | OPay | 9031112222"), "Adaeze Okafor");
+check("recipient case-insensitive", extractRecipient("TRANSFER TO Funke Ade"), "Funke Ade");
+check("recipient airtime is null", extractRecipient("Airtime | 9031112222 | MTN"), null);
+check("recipient betting is null", extractRecipient("Betting | 9031112222 | SPORTYBET"), null);
+check("recipient fee is null", extractRecipient("Stamp Duty"), null);
+check("recipient bare transfer is null", extractRecipient("Transfer to"), null);
+check("recipient transfer-in is null", extractRecipient("Transfer from Adaeze Okafor"), null);
+
+const recip = personaTxns([
+  ["05 Jan 2026", "Salary", 2000000],
+  ["06 Jan 2026", "Transfer to Chidi Eze | OPay | 9011111111", -120000, 12],
+  ["07 Jan 2026", "Transfer to Chidi Eze | OPay | 9011111111", -30000, 12],
+  ["08 Jan 2026", "Transfer to Funke Ade", -110000, 12],
+  ["09 Jan 2026", "Transfer to Tunde Bakare", -100000, 12],
+  ["12 Jan 2026", "Airtime | 9011111111 | MTN", -5000, 12],
+  ["13 Jan 2026", "Betting | 9011111111 | SPORTYBET", -8000, 12],
+  ["14 Jan 2026", "Transfer to Ngozi Obi", -90000, 12],
+  ["15 Jan 2026", "Transfer to Emeka Nwosu", -80000, 12],
+  ["16 Jan 2026", "Transfer to Aisha Bello", -70000, 12],
+  ["19 Jan 2026", "Transfer to Yusuf Danladi", -60000, 12],
+  ["20 Jan 2026", "Transfer to Kemi Alao", -50000, 12],
+  ["21 Jan 2026", "Transfer to Ibrahim Musa", -40000, 12],
+  ["22 Jan 2026", "Transfer to Tolu Ajayi", -30000, 12],
+  ["23 Jan 2026", "Transfer to Sade Ogun", -20000, 12],
+  ["26 Jan 2026", "Transfer to Bola Adeyemi", -10000, 12],
+]);
+check("recipients capped at 10", recip.topRecipients.length, 10);
+check("recipients rank 1", recip.topRecipients[0].name, "Chidi Eze");
+check("recipients rank 1 total", recip.topRecipients[0].total, 150000);
+check("recipients rank 1 count", recip.topRecipients[0].count, 2);
+check("recipients rank 2", recip.topRecipients[1].name, "Funke Ade");
+check("recipients rank 10", recip.topRecipients[9].name, "Tolu Ajayi");
+check("recipients 11th cut", recip.topRecipients.some((r) => r.name === "Sade Ogun"), false);
+check("recipients 12th cut", recip.topRecipients.some((r) => r.name === "Bola Adeyemi"), false);
+check("recipients exclude airtime", recip.topRecipients.some((r) => /airtime|betting/i.test(r.name)), false);
+
+// Same person, different casing, counts once under the first spelling.
+const recipCase = personaTxns([
+  ["05 Jan 2026", "Salary", 1000000],
+  ["06 Jan 2026", "Transfer to Adaeze Okafor", -50000, 12],
+  ["07 Jan 2026", "Transfer to ADAEZE OKAFOR", -25000, 12],
+]);
+check("recipients case merge count", recipCase.topRecipients.length, 1);
+check("recipients case merge total", recipCase.topRecipients[0].total, 75000);
+check("recipients case merge name", recipCase.topRecipients[0].name, "Adaeze Okafor");
+
+// Ties keep first-seen order.
+const recipTie = personaTxns([
+  ["05 Jan 2026", "Salary", 1000000],
+  ["06 Jan 2026", "Transfer to Zara Musa", -40000, 12],
+  ["07 Jan 2026", "Transfer to Yemi Cole", -40000, 12],
+  ["08 Jan 2026", "Transfer to Xola Bello", -40000, 12],
+]);
+check("recipients tie order", recipTie.topRecipients.map((r) => r.name).join(","), "Zara Musa,Yemi Cole,Xola Bello");
+
+// Fewer than 10 recipients: show what exists.
+const recipFew = personaTxns([
+  ["05 Jan 2026", "Salary", 1000000],
+  ["06 Jan 2026", "Transfer to Adaeze Okafor", -50000, 12],
+  ["07 Jan 2026", "Transfer to Mama", -100000, 12],
+]);
+check("recipients few count", recipFew.topRecipients.length, 2);
+check("recipients few rank 1", recipFew.topRecipients[0].name, "Mama");
+
+// No transfer rows at all: empty list, never an empty slide.
+const recipNone = personaTxns([
+  ["05 Jan 2026", "Salary", 1000000],
+  ["06 Jan 2026", "SHOPRITE LEKKI", -50000, 12],
+  ["07 Jan 2026", "DSTV", -20000, 12],
+]);
+check("recipients none empty", recipNone.topRecipients.length, 0);
 
 console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

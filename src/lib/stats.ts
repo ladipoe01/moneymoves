@@ -5,7 +5,7 @@
  */
 import type {
   BankGrade, BankStats, CategorySpend, ContactStat, CurrencyCode,
-  MerchantStat, MonthStat, Txn,
+  MerchantStat, MonthStat, RecipientStat, Txn,
 } from "./types";
 import { MONTH_LABELS, MONTH_SHORT } from "./types";
 
@@ -116,6 +116,20 @@ export function extractContact(narration: string): string | null {
     .split(" ")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
     .join(" ");
+}
+
+/**
+ * Pull the recipient out of a "Transfer to X" narration: the party
+ * segment after "Transfer to", up to the first "|". The name is kept
+ * exactly as it appears in the statement (only trimmed). Anything that
+ * is not a "Transfer to" row — airtime, betting, fees, card payments —
+ * returns null and never counts as a recipient.
+ */
+export function extractRecipient(narration: string): string | null {
+  const m = narration.match(/transfer\s+to\s+([^|]+)/i);
+  if (!m) return null;
+  const name = m[1].trim().replace(/\s+/g, " ");
+  return name.length >= 2 ? name : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -304,6 +318,7 @@ export function computeStats(
   const catMap = new Map<string, CategorySpend>();
   const merchMap = new Map<string, MerchantStat>();
   const contactMap = new Map<string, ContactStat>();
+  const recipMap = new Map<string, { stat: RecipientStat; firstSeen: number }>();
   let biggestSpend: Txn | null = null;
 
   for (const t of txns) {
@@ -341,6 +356,20 @@ export function computeStats(
         prev.count++;
         contactMap.set(key, prev);
       }
+      // Top recipients: "Transfer to X" rows only, grouped by the party
+      // segment. Same person under different casing counts once, under
+      // the first spelling seen. Airtime, betting and fees never match.
+      const recipient = extractRecipient(t.narration);
+      if (recipient) {
+        const key = recipient.toLowerCase();
+        let entry = recipMap.get(key);
+        if (!entry) {
+          entry = { stat: { name: recipient, total: 0, count: 0 }, firstSeen: recipMap.size };
+          recipMap.set(key, entry);
+        }
+        entry.stat.total += out;
+        entry.stat.count++;
+      }
       if (!biggestSpend || out > Math.abs(biggestSpend.amount)) biggestSpend = t;
     }
   }
@@ -349,6 +378,11 @@ export function computeStats(
   const categories = [...catMap.values()].sort((a, b) => b.total - a.total).slice(0, 5);
   const merchants = [...merchMap.values()].sort((a, b) => b.count - a.count || b.total - a.total);
   const contacts = [...contactMap.values()].sort((a, b) => b.total - a.total);
+  // Ranked by total sent; ties keep first-seen order (stable, deterministic).
+  const topRecipients = [...recipMap.values()]
+    .sort((a, b) => b.stat.total - a.stat.total || a.firstSeen - b.firstSeen)
+    .slice(0, 10)
+    .map((e) => e.stat);
   const busiestMonth = [...months].sort((a, b) => b.out - a.out)[0] ?? null;
   const net = totalIn - totalOut;
   const savingsRate = totalIn > 0 ? net / totalIn : 0;
@@ -370,6 +404,7 @@ export function computeStats(
     busiestMonth: busiestMonth && busiestMonth.out > 0 ? busiestMonth : null,
     topMerchant: merchants[0] ?? null,
     topContact: contacts[0] ?? null,
+    topRecipients,
     lateNightShare,
     lateNightTotal,
     weekendShare,
@@ -412,6 +447,7 @@ export function computeStatsFromMonthly(
     busiestMonth: busiestMonth && busiestMonth.out > 0 ? busiestMonth : null,
     topMerchant: null,
     topContact: null,
+    topRecipients: [],
     lateNightShare: null,
     lateNightTotal: 0,
     weekendShare: 0,
