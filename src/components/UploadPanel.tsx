@@ -4,38 +4,43 @@ import { useRef, useState } from "react";
 import type { ColumnMap, ParseResult } from "@/lib/csv";
 import { headersFromRows, parseStatementRows, splitCsv } from "@/lib/csv";
 import { splitInternal, type Preamble } from "@/lib/internal";
-import { computeStats, yearsInTxns } from "@/lib/stats";
-import type { BankStats, CurrencyCode, Txn } from "@/lib/types";
-import { CURRENCIES, formatMoney } from "@/lib/types";
+import { unlockAudio } from "@/lib/soundtrack";
+import { yearsInTxns } from "@/lib/stats";
+import type { Txn } from "@/lib/types";
 
 /**
  * Statement input. One way in: upload the file. It is read with
  * FileReader and parsed right here in the browser — CSV, Excel (.xlsx
- * / .xls) and PDF all go through the same in-browser parser.
+ * / .xls) and PDF all go through the same in-browser parser. A good
+ * file goes straight to the story: no review screen, no extra tap.
+ * The account choice (multi-sheet files), year and currency live in
+ * the story view instead.
  */
 export function UploadPanel({
-  currency,
-  onCurrencyChange,
   onStoryReady,
 }: {
-  currency: CurrencyCode;
-  onCurrencyChange: (c: CurrencyCode) => void;
-  onStoryReady: (args: { stats: BankStats; txns: Txn[] | null; year: number; isSample: boolean }) => void;
+  onStoryReady: (args: {
+    sheets: SheetOption[];
+    sheetIndex: number;
+    year: number;
+    isSample: boolean;
+  }) => void;
 }) {
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [review, setReview] = useState<Review | null>(null);
   const [mapStep, setMapStep] = useState<{ rows: string[][]; headers: string[] } | null>(null);
-  const [sheetOptions, setSheetOptions] = useState<SheetOption[] | null>(null);
-  const [pickedSheet, setPickedSheet] = useState<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  /** A parsed file goes straight to the story — latest year, largest sheet. */
+  function playNow(options: SheetOption[], index: number) {
+    const review = options[index].review;
+    onStoryReady({ sheets: options, sheetIndex: index, year: review.years[0], isSample: false });
+  }
 
   /** Shared landing for every format once it is parsed into a result. */
   function handleResult(result: ParseResult, rowsForMap: string[][]) {
     setError(null);
     setMapStep(null);
-    setReview(null);
-    setSheetOptions(null);
     if (result.refused) {
       // Read but not trusted (the PDF balance check failed): show the
       // guidance, never offer a manual map on numbers that don't add up.
@@ -64,17 +69,16 @@ export function UploadPanel({
     const review = buildReview(result);
     if (review.txns.length === 0) {
       setError(
-        "Every row in this file looks like a transfer between your own accounts — there's no spending story here. Try the other sheet, if your file has one.",
+        "Every row in this file looks like a transfer between your own accounts — there is no spending story here. Try the other sheet, if your file has one.",
       );
       return;
     }
-    setReview(review);
+    playNow([{ name: "Your statement", summary: "", review }], 0);
   }
 
   function handleText(text: string) {
     setError(null);
     setMapStep(null);
-    setSheetOptions(null);
     if (!text.trim()) {
       setError("That file looks empty. Try another export.");
       return;
@@ -106,18 +110,11 @@ export function UploadPanel({
       );
       return;
     }
-    if (options.length === 1) {
-      setSheetOptions(null);
-      setReview(options[0].review);
-      return;
-    }
     // Two or more transaction sheets (a wallet and a savings ledger, for
-    // example): let the user pick which one the story is about. The
-    // largest sheet is preselected; the story uses the picked sheet only.
+    // example): the story opens on the largest sheet, and the account
+    // switcher in the story view flips to the other one.
     options.sort((a, b) => b.review.rawRowCount - a.review.rawRowCount);
-    setSheetOptions(options);
-    setPickedSheet(0);
-    setReview(options[0].review);
+    playNow(options, 0);
   }
 
   async function handlePdf(data: ArrayBuffer) {
@@ -151,18 +148,6 @@ export function UploadPanel({
     reader.readAsText(file);
   }
 
-  function playReview() {
-    if (!review) return;
-    const stats = computeStats(review.txns, review.year, currency);
-    onStoryReady({ stats, txns: review.txns, year: review.year, isSample: false });
-  }
-
-  function pickSheet(i: number) {
-    if (!sheetOptions) return;
-    setPickedSheet(i);
-    setReview(sheetOptions[i].review);
-  }
-
   return (
     <div className="w-full max-w-2xl">
       <div className="overflow-hidden rounded-3xl border-2 border-black bg-white shadow-[6px_6px_0_#0D9488] dark:border-white dark:bg-[#0B1F1A] dark:shadow-[6px_6px_0_#22D3EE]">
@@ -170,7 +155,13 @@ export function UploadPanel({
           <div>
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
+              onClick={() => {
+                // Real user gesture: unlock audio NOW, before the file
+                // picker breaks the gesture chain (iOS would otherwise
+                // leave the story's soundtrack suspended and silent).
+                unlockAudio();
+                fileRef.current?.click();
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragOver(true);
@@ -179,6 +170,7 @@ export function UploadPanel({
               onDrop={(e) => {
                 e.preventDefault();
                 setDragOver(false);
+                unlockAudio();
                 handleFile(e.dataTransfer.files?.[0]);
               }}
               className={`flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-10 text-center transition ${
@@ -229,137 +221,14 @@ export function UploadPanel({
                 const review = buildReview(result);
                 if (review.txns.length === 0) {
                   setError(
-                    "Every row looks like a transfer between your own accounts — there's no spending story here.",
+                    "Every row looks like a transfer between your own accounts — there is no spending story here.",
                   );
                   return;
                 }
-                setReview(review);
+                playNow([{ name: "Your statement", summary: "", review }], 0);
               }}
               onCancel={() => setMapStep(null)}
             />
-          )}
-
-          {/* Review step */}
-          {review && !mapStep && (
-            <div className="mt-5 rounded-2xl bg-[#0D9488]/10 p-4 dark:bg-[#22D3EE]/10">
-              <p className="font-display text-xl font-black">
-                Found {review.rowCount.toLocaleString()} transactions
-              </p>
-              <p className="mt-1 font-mono text-sm font-bold">
-                {formatMoney(review.totalIn, currency)} in · {formatMoney(review.totalOut, currency)} out · net{" "}
-                {formatMoney(review.net, currency)}
-              </p>
-              {review.internal && review.internal.count > 0 && (
-                <p className="mt-1 text-sm text-black/70 dark:text-white/70">
-                  {review.internal.count.toLocaleString()} internal transfers set aside (
-                  {formatMoney(review.internal.in, currency)} in ·{" "}
-                  {formatMoney(review.internal.out, currency)} out) — money moving between your
-                  own accounts, not income or spending.
-                  {review.internal.reasons && review.internal.reasons.length > 0 && (
-                    <>
-                      {" "}
-                      {review.internal.reasons
-                        .map(
-                          (r) =>
-                            `${r.label}: ${r.count.toLocaleString()} (${formatMoney(r.in, currency)} in · ${formatMoney(r.out, currency)} out)`,
-                        )
-                        .join(" · ")}
-                      .
-                    </>
-                  )}
-                </p>
-              )}
-              {review.notes.map((n) => (
-                <p key={n} className="mt-1 text-sm text-black/70 dark:text-white/70">
-                  {n}
-                </p>
-              ))}
-
-              {/* Sheet picker: which account is this story about? */}
-              {sheetOptions && sheetOptions.length > 1 && (
-                <div className="mt-4">
-                  <p className="font-mono text-xs font-bold tracking-wider uppercase">
-                    Your file has {sheetOptions.length} accounts — which story is this?
-                  </p>
-                  <div className="mt-2 space-y-2">
-                    {sheetOptions.map((opt, i) => (
-                      <button
-                        key={opt.name}
-                        type="button"
-                        onClick={() => pickSheet(i)}
-                        className={`w-full rounded-xl border-2 p-3 text-left transition ${
-                          i === pickedSheet
-                            ? "border-[#0D9488] bg-white dark:border-[#22D3EE] dark:bg-[#0B1F1A]"
-                            : "border-black/20 bg-white/60 hover:border-black/40 dark:border-white/20 dark:bg-white/5 dark:hover:border-white/40"
-                        }`}
-                      >
-                        <span className="flex items-baseline justify-between gap-2">
-                          <span className="font-display text-base font-black">{opt.name}</span>
-                          <span className="font-mono text-xs font-bold">
-                            {opt.review.rowCount.toLocaleString()} txns
-                          </span>
-                        </span>
-                        <span className="mt-0.5 block font-mono text-xs">
-                          {formatMoney(opt.review.totalIn, currency)} in ·{" "}
-                          {formatMoney(opt.review.totalOut, currency)} out
-                        </span>
-                        <span className="mt-0.5 block text-xs text-black/60 dark:text-white/60">
-                          {opt.summary}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <label className="font-mono text-xs font-bold tracking-wider uppercase">
-                  Year
-                </label>
-                <select
-                  value={review.year}
-                  onChange={(e) =>
-                    setReview({ ...review, year: parseInt(e.target.value) })
-                  }
-                  className="rounded-lg border-2 border-black/30 bg-white px-2 py-1 font-mono text-sm text-black outline-none dark:border-white/30 dark:bg-[#0B1F1A] dark:text-white"
-                >
-                  {review.years.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-                <label className="font-mono text-xs font-bold tracking-wider uppercase">
-                  Currency
-                </label>
-                <select
-                  value={currency}
-                  onChange={(e) => onCurrencyChange(e.target.value as CurrencyCode)}
-                  className="rounded-lg border-2 border-black/30 bg-white px-2 py-1 font-mono text-sm text-black outline-none dark:border-white/30 dark:bg-[#0B1F1A] dark:text-white"
-                >
-                  {CURRENCIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button
-                onClick={playReview}
-                className="mm-grad-btn mt-4 w-full rounded-full py-3 font-mono text-sm font-bold tracking-wider text-white uppercase transition active:scale-[0.98]"
-              >
-                Play my {review.year} story
-              </button>
-              <button
-                onClick={() => {
-                  setReview(null);
-                  setSheetOptions(null);
-                }}
-                className="mt-2 w-full py-1 font-mono text-xs font-bold tracking-wider text-black/60 uppercase hover:text-black dark:text-white/60 dark:hover:text-white"
-              >
-                Start over
-              </button>
-            </div>
           )}
         </div>
       </div>
@@ -367,7 +236,7 @@ export function UploadPanel({
   );
 }
 
-interface Review {
+export interface Review {
   /** Real transactions only — the story is built from these. */
   txns: Txn[];
   years: number[];
@@ -388,7 +257,7 @@ interface Review {
   } | null;
 }
 
-interface SheetOption {
+export interface SheetOption {
   name: string;
   review: Review;
   summary: string;
@@ -507,7 +376,7 @@ function ColumnMapStep({
     <div className="mt-4 rounded-2xl border-2 border-[#7C3AED] bg-[#7C3AED]/10 p-4">
       <p className="font-display text-lg font-black">Tell us which column is which</p>
       <p className="mt-1 text-sm text-black/70 dark:text-white/70">
-        Your file's columns didn't match the usual layouts. Pick them once and we will parse it.
+        Your file&rsquo;s columns didn&rsquo;t match the usual layouts. Pick them once and we will parse it.
       </p>
       <label className="mt-3 flex items-center gap-2 text-sm font-medium">
         <input type="checkbox" checked={hasHeader} onChange={(e) => setHasHeader(e.target.checked)} />

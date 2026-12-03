@@ -1,18 +1,18 @@
 "use client";
 
 import { ThemeToggle } from "@/lib/theme-mode";
-import { UploadPanel } from "./UploadPanel";
-import type { BankStats, CurrencyCode, Txn } from "@/lib/types";
+import { UploadPanel, type SheetOption } from "./UploadPanel";
 
 export function Landing({
-  currency,
-  onCurrencyChange,
   onStoryReady,
   shared,
 }: {
-  currency: CurrencyCode;
-  onCurrencyChange: (c: CurrencyCode) => void;
-  onStoryReady: (args: { stats: BankStats; txns: Txn[] | null; year: number; isSample: boolean }) => void;
+  onStoryReady: (args: {
+    sheets: SheetOption[];
+    sheetIndex: number;
+    year: number;
+    isSample: boolean;
+  }) => void;
   shared: { score: string; grade: string; persona: string; year: string } | null;
 }) {
   return (
@@ -46,7 +46,7 @@ export function Landing({
           <p className="mt-2 font-display text-3xl font-black">
             Bank Score {shared.score}/100 · Grade {shared.grade}
           </p>
-          <p className="mt-1 text-lg">{shared.persona} — somebody's year in banking, wrapped.</p>
+          <p className="mt-1 text-lg">{shared.persona} — somebody&rsquo;s year in banking, wrapped.</p>
           <p className="mt-2 text-sm opacity-70">
             Upload your own statement below to see yours.
           </p>
@@ -68,11 +68,7 @@ export function Landing({
         </p>
 
         <div className="mt-10 flex w-full justify-center">
-          <UploadPanel
-            currency={currency}
-            onCurrencyChange={onCurrencyChange}
-            onStoryReady={onStoryReady}
-          />
+          <UploadPanel onStoryReady={onStoryReady} />
         </div>
       </main>
 

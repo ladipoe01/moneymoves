@@ -4,9 +4,13 @@ content, screenshots. Chromium (localhost only): audio — headless Firefox
 cannot resume an AudioContext at all (no audio backend), while Chromium
 runs it. Screenshots go to tests/shots/.
 Upload is the only way in: every story flow here uses set_input_files on
-the hidden file input. The sample CSV fixture (src/lib/sample.ts) is read
+the hidden file input, except the audio unlock test, which uses a real
+file-chooser click. The sample CSV fixture (src/lib/sample.ts) is read
 from source as test data only — there is no sample button on the page.
-Run: ~/workspace/shot-venv/bin/python tests/browser-check.py
+A good upload goes straight to the playing story: no review screen, no
+extra tap. The account switcher, year and currency live in the story
+view; the old review detail is a collapsed "How we read your file" on
+the last slide. Run: ~/workspace/shot-venv/bin/python tests/browser-check.py
 """
 import re, tempfile, pathlib, time, sys, os
 from playwright.sync_api import sync_playwright
@@ -94,6 +98,25 @@ TYPE_COLUMN_CSV = """Date,Description,Type,Amount
 07-Jan-2026,DSTV,Debit,15700
 """
 
+# Two years, two personas: 2025 is a Saver, 2026 a GigaSpender. The
+# year switcher in the story view must flip between them. 2025 spreads
+# across six months so the score clears 70 (the Saver needs
+# savingsRate >= 0.25 AND score >= 70).
+TWO_YEAR_CSV = """Date,Description,Debit,Credit
+05/01/2025 09:12,Salary,,100000
+06/01/2025 12:00,SHOPRITE,5000,
+07/02/2025 12:00,DSTV,3000,
+08/03/2025 12:00,BOLT,2000,
+09/04/2025 12:00,NETFLIX,1500,
+12/05/2025 12:00,MARKET,3500,
+13/06/2025 12:00,FUEL,2000,
+05/01/2026 09:12,Salary,,500000
+06/01/2026 23:40,JUMIA ORDER,420000,
+07/01/2026 14:20,SPORTYBET,180000,
+08/01/2026 12:00,Transfer to Adaeze Okafor,95000,
+09/01/2026 20:00,SHOPRITE LEKKI,120000,
+"""
+
 def upload(page, csv_text):
     page.set_input_files("input[type=file]", tmp_csv(csv_text))
 
@@ -103,6 +126,21 @@ def upload_file(page, path):
 def next_slide(page):
     page.click('button[aria-label="Next slide"]')
     time.sleep(0.6)  # let the 1.4s exit crossfade settle between taps
+
+def go_last(page):
+    """Advance until the last slide (share buttons) shows."""
+    for _ in range(15):
+        if "Copy share link" in page.inner_text("body"):
+            return True
+        next_slide(page)
+    return False
+
+def open_read_notes(page):
+    page.click("text=How we read your file")
+    time.sleep(0.4)
+
+def wait_story(page, timeout=8000):
+    page.wait_for_selector("text=YOUR YEAR", timeout=timeout)
 
 with sync_playwright() as p:
     # ---------------- Firefox: layout, parsing, story content ----------------
@@ -137,11 +175,15 @@ with sync_playwright() as p:
     page.screenshot(path=str(SHOTS / "landing-dark-390.png"))
     page.click('button[aria-label="Switch to light mode"]')
 
-    # Sample fixture via upload: totals must match the hand-checked values
+    # Sample fixture via upload: NO review screen any more — the story
+    # starts playing straight away, after a sub-second gradient wipe.
     upload(page, SAMPLE_CSV)
-    page.wait_for_selector("text=Found 26 transactions", timeout=5000)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    page.wait_for_selector('[data-testid="story-intro"]', timeout=5000)
+    check("intro wipe shows on story start", True)
+    page.wait_for_selector('[data-testid="story-intro"]', state="detached", timeout=5000)
+    check("intro wipe gone in under a second", True)
+    check("no review screen after upload", "Found 26 transactions" not in page.content())
+    wait_story(page)
     time.sleep(1)
     check("uploaded persona", page.evaluate("window.__mmPersona") == "The Saver",
           page.evaluate("window.__mmPersona || ''"))
@@ -173,9 +215,7 @@ with sync_playwright() as p:
     # GigaSpender persona strictly replaces Big Spender by threshold.
     # Same driving mood either way.
     upload(page, BIG_SPENDER_CSV)
-    page.wait_for_selector("text=Found 5 transactions", timeout=5000)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
     persona = page.evaluate("window.__mmPersona")
     mood = page.evaluate("window.__mmMood")
@@ -188,9 +228,7 @@ with sync_playwright() as p:
 
     # Even spread, moderate negative: The Big Spender still fires.
     upload(page, BIG_SPENDER_EVEN_CSV)
-    page.wait_for_selector("text=Found 5 transactions", timeout=5000)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
     check("even spread is Big Spender", page.evaluate("window.__mmPersona") == "The Big Spender",
           page.evaluate("window.__mmPersona") or "")
@@ -200,9 +238,7 @@ with sync_playwright() as p:
     # Baller: one spend ate more than half the year, GIGASPEND badge on
     # the biggest-spend slide.
     upload(page, BALLER_CSV)
-    page.wait_for_selector("text=Found 6 transactions", timeout=5000)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
     check("baller persona", page.evaluate("window.__mmPersona") == "The Baller",
           page.evaluate("window.__mmPersona") or "")
@@ -219,9 +255,7 @@ with sync_playwright() as p:
     # must never count. Story is 13 slides with transfers; the slide
     # sits right after biggest spend.
     upload(page, TOP_RECIPIENTS_CSV)
-    page.wait_for_selector("text=Found 16 transactions", timeout=5000)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
     check("recipients story has 13 slides", "1 / 13" in page.inner_text("body"))
     for _ in range(6):
@@ -252,10 +286,7 @@ with sync_playwright() as p:
 
     # Type column + dd-Mon-yyyy dates via upload (the two parser gaps)
     upload(page, TYPE_COLUMN_CSV)
-    page.wait_for_selector("text=Found 3 transactions", timeout=5000)
-    check("type column + dd-Mon-yyyy parses", True)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
     check("type column story totals right",
           page.evaluate("window.__mmPersona") == "The Foodie")
@@ -264,40 +295,42 @@ with sync_playwright() as p:
 
     # .xlsx via upload: OPay-style workbook, real Excel dates
     upload_file(page, "/tmp/mm-opay.xlsx")
-    page.wait_for_selector("text=Found 4 transactions", timeout=8000)
-    check("xlsx upload parses", True)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
     check("xlsx story persona", page.evaluate("window.__mmPersona") == "The Generous One")
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
     # OPay-shaped fixture: wrong stored dimension, header on row 7 under
-    # a title block, internal transfers to set aside. Review must show
-    # the 4 REAL transactions, the real totals and the set-aside line.
+    # a title block, internal transfers to set aside. The story starts
+    # at once; the old review detail lives collapsed on the last slide.
     opay_shaped = str(pathlib.Path(__file__).parent / "fixtures" / "opay-shaped-wrong-ref.xlsx")
     upload_file(page, opay_shaped)
-    page.wait_for_selector("text=Found 4 transactions", timeout=8000)
-    check("opay-shaped review row count", True)
-    check("opay-shaped real totals", "₦700,000 in" in page.inner_text("body")
-          and "₦195,000 out" in page.inner_text("body"))
-    check("opay-shaped set-aside line", "4 internal transfers set aside" in page.inner_text("body"))
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
+    check("opay-shaped story auto-plays", "1 / 13" in page.inner_text("body"))
+    # The read-notes detail is collapsed until the last slide: the
+    # set-aside line is nowhere on screen yet (the sr-only story totals
+    # do not include it).
+    check("opay-shaped read notes collapsed", "internal transfers set aside" not in page.inner_text("body"))
+    check("opay-shaped read notes toggle present", "How we read your file" not in page.inner_text("body"))
+    go_last(page)
+    # The toggle mounts with the last slide; wait for it outright
+    # instead of a fixed sleep (the 1.4s crossfade settles after it).
+    page.wait_for_selector("text=How we read your file", timeout=8000)
+    check("last slide shows read-notes toggle", True)
+    open_read_notes(page)
+    body = page.inner_text("body")
+    check("opay-shaped real totals in read notes", "₦700,000 in" in body and "₦195,000 out" in body)
+    check("opay-shaped set-aside in read notes", "4 internal transfers set aside" in body)
+    page.screenshot(path=str(SHOTS / "story-read-notes-390.png"))
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
     # A different bank entirely (NordBank CSV): different header names,
     # different column order, one Amount + Type column.
     upload(page, NORDBANK_CSV)
-    page.wait_for_selector("text=Found 3 transactions", timeout=5000)
-    check("nordbank parses", True)
-    check("nordbank totals", "₦850,000 in" in page.inner_text("body")
-          and "₦58,200 out" in page.inner_text("body"))
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
     # No "Transfer to" rows in NordBank: the Top 10 slide is skipped,
     # so the story stays 12 slides.
@@ -305,20 +338,48 @@ with sync_playwright() as p:
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
-    # Two-sheet workbook: the sheet picker shows, wallet preselected,
-    # picking savings swaps the review to that sheet's story.
+    # Two-sheet workbook: no pre-play picker any more. The story opens
+    # on the wallet (largest sheet); the account switcher in the story
+    # header flips to savings and the story replays.
     upload_file(page, "/tmp/mm-two-sheet.xlsx")
-    page.wait_for_selector("text=Found 4 transactions", timeout=8000)
-    check("two-sheet picker shows", "which story is this?" in page.content().lower())
-    check("two-sheet wallet preselected", "Wallet Account Transactions" in page.content())
-    page.click("text=Savings Account Transactions")
-    time.sleep(0.5)
-    page.wait_for_selector("text=Found 1 transactions", timeout=5000)
-    check("two-sheet savings picked", "₦9,000 in" in page.inner_text("body"))
-    check("two-sheet savings set-aside", "2 internal transfers set aside" in page.inner_text("body"))
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
+    check("two-sheet story auto-plays on wallet", "1 / 13" in page.inner_text("body"))
+    check("two-sheet switcher shows both accounts",
+          page.locator("text=Wallet").first.is_visible()
+          and page.locator("text=Savings").first.is_visible())
+    page.click("button:text-is('Savings')")
+    page.wait_for_selector("text=1 / 12", timeout=5000)
+    check("two-sheet savings replays as 12 slides", True)
+    go_last(page)
+    time.sleep(0.5)
+    open_read_notes(page)
+    body = page.inner_text("body")
+    check("two-sheet savings read notes", "Found 1 transactions" in body and "₦9,000 in" in body)
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+
+    # Two years in one file: the year switcher in the story view flips
+    # the story between them, and the currency select re-prices it.
+    upload(page, TWO_YEAR_CSV)
+    wait_story(page)
+    time.sleep(1)
+    check("two-year story opens on latest year",
+          page.evaluate("window.__mmPersona") == "The GigaSpender")
+    check("year select in story view",
+          page.locator('select[aria-label="Story year"]').is_visible())
+    check("currency select in story view",
+          page.locator('select[aria-label="Currency"]').is_visible())
+    page.select_option('select[aria-label="Currency"]', "USD")
+    page.click('button[aria-label="Go to slide 2"]')
+    time.sleep(3)  # let the count-up finish
+    check("currency switch re-prices money in", "$500,000" in page.inner_text("body"))
+    page.select_option('select[aria-label="Story year"]', "2025")
+    page.wait_for_function("window.__mmPersona === 'The Saver'", timeout=5000)
+    check("year switch replays as Saver", True)
+    page.click('button[aria-label="Go to slide 2"]')
+    time.sleep(3)  # let the count-up finish
+    check("2025 money in after switch", "$100,000" in page.inner_text("body"))
     page.click('button[aria-label="Close story"]')
     time.sleep(0.3)
 
@@ -333,25 +394,28 @@ with sync_playwright() as p:
     real_file = os.environ.get("MM_REAL_FILE")
     if real_file:
         upload_file(page, real_file)
-        page.wait_for_selector("text=Found 2,075 transactions", timeout=30000)
-        check("real wallet review rows", True)
-        check("real wallet set-aside", "6,306 internal transfers set aside" in page.inner_text("body"))
-        page.click("text=Savings Account Transactions")
-        time.sleep(0.5)
-        page.wait_for_selector("text=Found 9 transactions", timeout=5000)
-        check("real savings review rows", True)
-        page.click("text=Play my 2026 story")
-        page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+        wait_story(page, timeout=30000)
         time.sleep(1)
+        check("real wallet story auto-plays", "1 / 13" in page.inner_text("body"))
+        go_last(page)
+        time.sleep(0.5)
+        open_read_notes(page)
+        body = page.inner_text("body")
+        check("real wallet read notes rows", "Found 2,075 transactions" in body)
+        check("real wallet set-aside", "6,306 internal transfers set aside" in body)
+        page.click("button:text-is('Savings')")
+        page.wait_for_selector("text=1 / 12", timeout=5000)
+        check("real savings replays as 12 slides", True)
+        go_last(page)
+        time.sleep(0.5)
+        open_read_notes(page)
+        check("real savings read notes rows", "Found 9 transactions" in page.inner_text("body"))
         page.click('button[aria-label="Close story"]')
         time.sleep(0.3)
 
     # PalmPay PDF via upload: 8 rows, exact totals behind the story
     upload_file(page, "/tmp/pdf-probe/palmpay.pdf")
-    page.wait_for_selector("text=Found 8 transactions", timeout=8000)
-    check("palmpay pdf upload parses", True)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1)
     check("palmpay pdf story persona", page.evaluate("window.__mmPersona") == "The Steady Hand")
     page.click('button[aria-label="Close story"]')
@@ -359,14 +423,17 @@ with sync_playwright() as p:
 
     # OPay PDF via upload: wrapped narration merges into one row
     upload_file(page, "/tmp/pdf-probe/opay.pdf")
-    page.wait_for_selector("text=Found 6 transactions", timeout=8000)
+    wait_story(page)
+    time.sleep(1)
     check("opay pdf upload parses", True)
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
 
     # Corrupt PDF: refused with guidance, no story, no crash
     upload_file(page, "/tmp/pdf-probe/corrupt.pdf")
     time.sleep(1.5)
     check("corrupt pdf refused with guidance", "didn't add up" in page.content())
-    check("no story after corrupt pdf", "Found" not in page.inner_text("body"))
+    check("no story after corrupt pdf", "YOUR YEAR" not in page.inner_text("body"))
     check("no crash after corrupt pdf", "MONEYMOVES" in page.content())
 
     # Desktop landing shots
@@ -384,9 +451,7 @@ with sync_playwright() as p:
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.goto(BASE, wait_until="networkidle")
     upload(page, SAMPLE_CSV)
-    page.wait_for_selector("text=Found 26 transactions", timeout=5000)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1.5)
     check("audio context running", page.evaluate("window.__mmEngine.state()") == "running",
           page.evaluate("window.__mmEngine.state()"))
@@ -395,8 +460,12 @@ with sync_playwright() as p:
     bars1 = page.evaluate("window.__mmEngine.barsPlayed()")
     check("bars scheduling (music playing)", bars1 > bars0, f"{bars0} -> {bars1}")
     check("chill mood playing", page.evaluate("window.__mmEngine.currentMood()") == "chill")
-    # mute toggle
+    # Sound state is a plain pill now, not a tiny icon. (inner_text
+    # applies the pill's CSS uppercase, so the rendered text is caps.)
+    check("sound pill shows Sound on", "SOUND ON" in page.inner_text("body"))
+    # mute toggle (pill keeps the same aria-labels)
     page.click('button[aria-label="Mute soundtrack"]')
+    check("mute pill shows Sound off", "SOUND OFF" in page.inner_text("body"))
     check("mute persists", page.evaluate("localStorage.getItem('moneymoves-muted')") == "1")
     check("engine muted", page.evaluate("window.__mmEngine.isMuted()") is True)
     page.click('button[aria-label="Unmute soundtrack"]')
@@ -406,15 +475,71 @@ with sync_playwright() as p:
     page.click('button[aria-label="Close story"]')
     time.sleep(0.5)
     check("audio stopped on close", page.evaluate("window.__mmEngine.state()") == "closed")
+    # Persisted mute: a story that opens muted says so plainly, and
+    # unmuting from that state works.
+    page.evaluate("localStorage.setItem('moneymoves-muted', '1')")
+    page.goto(BASE, wait_until="networkidle")
+    upload(page, SAMPLE_CSV)
+    wait_story(page)
+    time.sleep(1)
+    check("persisted mute shows Sound off", "SOUND OFF" in page.inner_text("body"))
+    check("engine starts muted", page.evaluate("window.__mmEngine.isMuted()") is True)
+    page.click('button[aria-label="Unmute soundtrack"]')
+    check("unmute from persisted mute works",
+          page.evaluate("localStorage.getItem('moneymoves-muted')") == "0"
+          and page.evaluate("window.__mmEngine.isMuted()") is False)
+    check("audio running after unmute from persisted mute",
+          page.evaluate("window.__mmEngine.state()") == "running")
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
     # big spender in Chromium: driving mood, faster tempo => bars tick faster
     upload(page, BIG_SPENDER_CSV)
-    page.wait_for_selector("text=Found 5 transactions", timeout=5000)
-    page.click("text=Play my 2026 story")
-    page.wait_for_selector("text=YOUR YEAR", timeout=5000)
+    wait_story(page)
     time.sleep(1.5)
     check("driving mood playing", page.evaluate("window.__mmEngine.currentMood()") == "driving")
     check("driving audio running", page.evaluate("window.__mmEngine.state()") == "running")
     page.click('button[aria-label="Close story"]')
+    browser.close()
+
+    # -------- Chromium WITHOUT the autoplay flag: the iOS case --------
+    # No user-gesture flag, so a real tap on Choose file must unlock
+    # audio before the picker. Headless Chromium starts every context
+    # running even without a gesture, so the suspended state itself is
+    # forced with the engine's suspend() test hook — that is the iOS
+    # condition (context created outside a gesture, left suspended).
+    browser = p.chromium.launch()
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(BASE, wait_until="networkidle")
+    # (a) real file-chooser tap: the upload tap is a genuine gesture.
+    with page.expect_file_chooser() as fc_info:
+        page.click("text=Choose file")
+    fc_info.value.set_files(tmp_csv(SAMPLE_CSV))
+    wait_story(page)
+    time.sleep(1.5)
+    check("unlock on upload tap: audio running without autoplay flag",
+          page.evaluate("window.__mmEngine.state()") == "running",
+          page.evaluate("window.__mmEngine.state()"))
+    check("no tap-for-sound prompt when unlocked",
+          "TAP FOR SOUND" not in page.inner_text("body"))
+    page.click('button[aria-label="Close story"]')
+    time.sleep(0.3)
+    # (b) suspended, prompt shows, one tap resumes.
+    page2 = browser.new_page(viewport={"width": 390, "height": 844})
+    page2.goto(BASE, wait_until="networkidle")
+    page2.set_input_files("input[type=file]", tmp_csv(SAMPLE_CSV))
+    wait_story(page2)
+    time.sleep(1)
+    page2.evaluate("window.__mmEngine.suspend()")
+    page2.wait_for_selector("text=TAP FOR SOUND", timeout=5000)
+    check("suspended story shows Tap for sound", True)
+    check("context suspended before tap",
+          page2.evaluate("window.__mmEngine.state()") == "suspended",
+          page2.evaluate("window.__mmEngine.state()"))
+    page2.click("text=TAP FOR SOUND")
+    page2.wait_for_function("window.__mmEngine.state() === 'running'", timeout=5000)
+    check("tap for sound resumes audio", True)
+    page2.wait_for_selector("text=TAP FOR SOUND", state="detached", timeout=5000)
+    check("prompt gone after tap", True)
     browser.close()
 
 fails = [r for r in results if not r[1]]

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { toPng } from "html-to-image";
 import type { BankStats, CurrencyCode } from "@/lib/types";
-import { formatMoney } from "@/lib/types";
+import { CURRENCIES, formatMoney } from "@/lib/types";
+import type { Review } from "./UploadPanel";
 import { buildSlides } from "./slides";
 import { ShareCard } from "./ShareCard";
 import { ThemeToggle } from "@/lib/theme-mode";
@@ -26,11 +27,30 @@ export function StoryPlayer({
   stats,
   currency,
   isSample,
+  year,
+  years,
+  onYearChange,
+  onCurrencyChange,
+  sheets,
+  sheetIndex,
+  onSheetChange,
+  readInfo,
   onClose,
 }: {
   stats: BankStats;
   currency: CurrencyCode;
   isSample: boolean;
+  /** The year this story is about, and the years in the picked account. */
+  year: number;
+  years: number[];
+  onYearChange: (y: number) => void;
+  onCurrencyChange: (c: CurrencyCode) => void;
+  /** Accounts in the uploaded file (one entry for a single-sheet file). */
+  sheets: { name: string; summary: string }[];
+  sheetIndex: number;
+  onSheetChange: (i: number) => void;
+  /** How the file was read: totals, set-aside detail, column notes. */
+  readInfo: Review | null;
   onClose: () => void;
 }) {
   const slides = useMemo(() => buildSlides(stats), [stats]);
@@ -38,6 +58,8 @@ export function StoryPlayer({
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(() => loadMuted());
   const [copied, setCopied] = useState(false);
+  const [readOpen, setReadOpen] = useState(false);
+  const [audioSuspended, setAudioSuspended] = useState(false);
   const [posterState, setPosterState] = useState<"idle" | "working" | "done" | "error">("idle");
   const posterRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<SoundtrackEngine | null>(null);
@@ -51,6 +73,19 @@ export function StoryPlayer({
     [slides.length],
   );
 
+  /* Is the soundtrack actually audible? On iOS the context can sit
+   * suspended even after the story starts (gesture chain broken by the
+   * file picker). When it is suspended and not muted, the story shows a
+   * "Tap for sound" pill instead of playing silent. */
+  const checkAudio = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    // resume() is async: give it a beat before reading state.
+    window.setTimeout(() => {
+      setAudioSuspended(engine.state() === "suspended" && !engine.isMuted());
+    }, 300);
+  }, []);
+
   /* Soundtrack: start on mount (the story only opens from a user click),
    * stop on unmount, pause when the tab is hidden. */
   useEffect(() => {
@@ -61,9 +96,21 @@ export function StoryPlayer({
     engine.resume();
     // Autoplay policy can leave the context suspended when it was created
     // outside the opening gesture: resume on the next real interaction.
-    const resumeOnGesture = () => engine.resume();
+    // (The upload tap already unlocked audio, so this is the fallback.)
+    const resumeOnGesture = () => {
+      engine.resume();
+      checkAudio();
+    };
     document.addEventListener("pointerdown", resumeOnGesture);
+    document.addEventListener("touchstart", resumeOnGesture);
     document.addEventListener("keydown", resumeOnGesture);
+    // If the context is still suspended shortly after start, say so
+    // plainly instead of playing silent.
+    const suspendTimer = window.setTimeout(checkAudio, 600);
+    // And keep watching: iOS can suspend the context mid-story too
+    // (a call, Siri, the silent switch). A cheap 1s poll means the
+    // pill appears on its own when sound goes quiet.
+    const audioTimer = window.setInterval(checkAudio, 1000);
     // Debug hook for automated checks: which mood is playing.
     (window as unknown as { __mmMood?: string }).__mmMood = mood;
     (window as unknown as { __mmPersona?: string }).__mmPersona =
@@ -75,8 +122,11 @@ export function StoryPlayer({
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      window.clearTimeout(suspendTimer);
+      window.clearInterval(audioTimer);
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("pointerdown", resumeOnGesture);
+      document.removeEventListener("touchstart", resumeOnGesture);
       document.removeEventListener("keydown", resumeOnGesture);
       engine.stop();
       engineRef.current = null;
@@ -94,10 +144,15 @@ export function StoryPlayer({
       const next = !prev;
       saveMuted(next);
       engineRef.current?.setMuted(next);
-      if (!next) engineRef.current?.resume();
+      if (!next) {
+        engineRef.current?.resume();
+        checkAudio();
+      } else {
+        setAudioSuspended(false);
+      }
       return next;
     });
-  }, []);
+  }, [checkAudio]);
 
   /* Auto-advance, paused while held. */
   useEffect(() => {
@@ -189,23 +244,31 @@ export function StoryPlayer({
             </button>
           ))}
         </div>
+        {/* Sound state, plainly: a pill that says what it is, not a
+            tiny icon. A persisted mute is obvious the moment the story
+            opens. */}
         <button
           onClick={toggleMute}
           aria-label={muted ? "Unmute soundtrack" : "Mute soundtrack"}
           title={muted ? "Unmute soundtrack" : "Mute soundtrack"}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-white/70 bg-white/10 transition hover:bg-white/20 active:scale-90"
+          className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full border-2 px-3 font-mono text-[11px] font-bold tracking-wider whitespace-nowrap uppercase transition active:scale-95 ${
+            muted
+              ? "border-white/40 bg-white/10 text-white/70"
+              : "border-[#A3E635] bg-[#A3E635] text-black"
+          }`}
         >
           {muted ? (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
               <path d="M11 5 6 9H3v6h3l5 4V5Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               <path d="m16 9 5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
             </svg>
           ) : (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
               <path d="M11 5 6 9H3v6h3l5 4V5Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
             </svg>
           )}
+          {muted ? "Sound off" : "Sound on"}
         </button>
         <ThemeToggle className="border-white/70 bg-white/10 text-white hover:bg-white/20 dark:border-white/70 dark:bg-white/10" />
         <button
@@ -215,6 +278,67 @@ export function StoryPlayer({
         >
           ×
         </button>
+      </div>
+
+      {/* Story controls: account switcher, year, currency — small, in the
+          story view itself, so the upload never stops at a review screen. */}
+      <div className="relative z-20 flex items-center gap-2 overflow-x-auto px-3 pt-2 md:px-5">
+        {/* The context is suspended and the story would play silent:
+            one visible tap resumes it (a real gesture). */}
+        {audioSuspended && (
+          <button
+            type="button"
+            onClick={() => {
+              engineRef.current?.resume();
+              checkAudio();
+            }}
+            className="mm-grad-btn h-8 shrink-0 animate-pulse rounded-full px-3 font-mono text-[11px] font-bold tracking-wider whitespace-nowrap text-white uppercase transition active:scale-95"
+          >
+            Tap for sound
+          </button>
+        )}
+        {sheets.length > 1 &&
+          sheets.map((s, i) => (
+            <button
+              key={s.name}
+              type="button"
+              onClick={() => onSheetChange(i)}
+              title={s.name}
+              className={`h-8 shrink-0 rounded-full border px-3 font-mono text-[11px] font-bold tracking-wider whitespace-nowrap uppercase transition active:scale-95 ${
+                i === sheetIndex
+                  ? "border-white bg-white text-black"
+                  : "border-white/40 bg-white/10 text-white/80 hover:bg-white/20"
+              }`}
+            >
+              {s.name.replace(/ Account Transactions$/i, "")}
+            </button>
+          ))}
+        {years.length > 1 && (
+          <select
+            value={year}
+            onChange={(e) => onYearChange(parseInt(e.target.value))}
+            aria-label="Story year"
+            className="h-8 shrink-0 cursor-pointer rounded-full border border-white/40 bg-white/10 px-2 font-mono text-[11px] font-bold tracking-wider text-white uppercase outline-none [&>option]:text-black"
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        )}
+        <select
+          value={currency}
+          onChange={(e) => onCurrencyChange(e.target.value as CurrencyCode)}
+          aria-label="Currency"
+          className="h-8 shrink-0 cursor-pointer rounded-full border border-white/40 bg-white/10 px-2 font-mono text-[11px] font-bold tracking-wider text-white uppercase outline-none [&>option]:text-black"
+        >
+          {CURRENCIES.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Slide frame */}
@@ -255,6 +379,56 @@ export function StoryPlayer({
           />
         </div>
       </div>
+
+      {/* How we read your file: the old review detail, collapsed by
+          default on the last slide. Never a blocking screen. */}
+      {isLast && readInfo && (
+        <div className="relative z-20 px-4 pb-1 md:px-6">
+          <button
+            type="button"
+            onClick={() => setReadOpen((o) => !o)}
+            aria-expanded={readOpen}
+            className="font-mono text-[11px] font-bold tracking-widest text-white/60 uppercase transition hover:text-white"
+          >
+            How we read your file {readOpen ? "▾" : "▸"}
+          </button>
+          {readOpen && (
+            <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-white/20 bg-white/5 p-3 text-xs leading-relaxed text-white/75">
+              <p>
+                Found {readInfo.rowCount.toLocaleString()} transactions ·{" "}
+                {formatMoney(readInfo.totalIn, currency)} in ·{" "}
+                {formatMoney(readInfo.totalOut, currency)} out · net{" "}
+                {formatMoney(readInfo.net, currency)}
+              </p>
+              {readInfo.internal && readInfo.internal.count > 0 && (
+                <p className="mt-1">
+                  {readInfo.internal.count.toLocaleString()} internal transfers set aside (
+                  {formatMoney(readInfo.internal.in, currency)} in ·{" "}
+                  {formatMoney(readInfo.internal.out, currency)} out) — money moving between
+                  your own accounts, not income or spending.
+                  {readInfo.internal.reasons && readInfo.internal.reasons.length > 0 && (
+                    <>
+                      {" "}
+                      {readInfo.internal.reasons
+                        .map(
+                          (r) =>
+                            `${r.label}: ${r.count.toLocaleString()} (${formatMoney(r.in, currency)} in · ${formatMoney(r.out, currency)} out)`,
+                        )
+                        .join(" · ")}
+                      .
+                    </>
+                  )}
+                </p>
+              )}
+              {readInfo.notes.map((n) => (
+                <p key={n} className="mt-1">
+                  {n}
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Bottom bar */}
       <div className="relative z-20 flex items-center justify-between gap-3 px-4 pb-4 md:px-6">

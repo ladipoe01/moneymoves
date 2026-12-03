@@ -8,10 +8,12 @@
  * rises on the big moments (biggest-spend slide) by opening the filter,
  * adding hats and lifting the drum layer.
  *
- * Sound starts ONLY after the user starts the story (autoplay policy: the
- * AudioContext is created inside the start gesture). It stops when the
- * story closes or the tab is hidden. Volume is kept low on purpose: the
- * music sits under the story, it never fights the numbers.
+ * Sound starts ONLY after the user starts the story. The AudioContext is
+ * unlocked by the upload tap itself (see unlockAudio): the file picker
+ * breaks the gesture chain, so a context created when the story mounts
+ * arrives suspended on iOS Safari and never makes a sound. Volume is set
+ * to be clearly audible on a phone speaker: the music sits under the
+ * story, but it must actually be heard.
  */
 
 export type SoundMood =
@@ -145,6 +147,37 @@ export function describeMood(mood: SoundMood): {
 
 const MUTE_KEY = "moneymoves-muted";
 
+/** Master gain: clearly audible on a phone speaker (was 0.14, too quiet
+ *  to hear at all on iOS). Individual voices stay small relative to it. */
+const MASTER_GAIN = 0.5;
+
+/** A context unlocked by a real user gesture, shared with the engine. */
+let unlockedCtx: AudioContext | null = null;
+
+/**
+ * Create (or resume) the shared AudioContext. MUST be called from a real
+ * user gesture — the upload tap — because the file picker breaks the
+ * gesture chain: by the time the story mounts, the file-change event
+ * carries no gesture, and iOS Safari leaves a context created there
+ * suspended forever. Calling this on the tap means the story starts on
+ * a context that is already running.
+ */
+export function unlockAudio(): void {
+  try {
+    if (!unlockedCtx || unlockedCtx.state === "closed") {
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      unlockedCtx = new AC();
+    }
+    if (unlockedCtx.state === "suspended") {
+      void unlockedCtx.resume().catch(() => undefined);
+    }
+  } catch {
+    // No Web Audio here: the story just plays silent.
+  }
+}
+
 export function loadMuted(): boolean {
   try {
     return localStorage.getItem(MUTE_KEY) === "1";
@@ -185,14 +218,22 @@ export class SoundtrackEngine {
     this.muted = muted;
     this.bar = 0;
     this.step = 0;
-    const AC =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.ctx = new AC();
+    // Prefer the context the upload tap already unlocked (running); only
+    // create one here as a fallback — that path may stay suspended on
+    // iOS until the next tap, and the story shows a "Tap for sound" pill.
+    if (unlockedCtx && unlockedCtx.state !== "closed") {
+      this.ctx = unlockedCtx;
+    } else {
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new AC();
+      unlockedCtx = this.ctx;
+    }
     const ctx = this.ctx;
 
     this.master = ctx.createGain();
-    this.master.gain.value = muted ? 0 : 0.14;
+    this.master.gain.value = muted ? 0 : MASTER_GAIN;
     this.master.connect(ctx.destination);
 
     this.padFilter = ctx.createBiquadFilter();
@@ -208,6 +249,35 @@ export class SoundtrackEngine {
 
     this.nextBarTime = ctx.currentTime + 0.1;
     this.timer = setInterval(() => this.schedule(), 100);
+    this.playIntro();
+  }
+
+  /** Short two-note chime on story start, so it is instantly obvious
+   *  that sound is on. Skipped when muted. If the context is still
+   *  suspended it plays the moment it resumes (currentTime stands still
+   *  while suspended, so the notes wait). */
+  private playIntro() {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || this.muted) return;
+    const t = ctx.currentTime + 0.05;
+    this.tone({
+      freq: midiToFreq(this.mood.root + 24),
+      at: t,
+      dur: 0.5,
+      type: "sine",
+      vol: 0.3,
+      attack: 0.01,
+      dest: this.master,
+    });
+    this.tone({
+      freq: midiToFreq(this.mood.root + 31),
+      at: t + 0.14,
+      dur: 0.7,
+      type: "sine",
+      vol: 0.3,
+      attack: 0.01,
+      dest: this.master,
+    });
   }
 
   /** 0 = calm, 1 = peak moment (biggest spend). */
@@ -222,7 +292,7 @@ export class SoundtrackEngine {
   setMuted(muted: boolean) {
     this.muted = muted;
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 0.14, this.ctx.currentTime, 0.15);
+      this.master.gain.setTargetAtTime(muted ? 0 : MASTER_GAIN, this.ctx.currentTime, 0.15);
     }
   }
 
@@ -231,6 +301,14 @@ export class SoundtrackEngine {
   resume() {
     if (this.ctx && this.ctx.state === "suspended") {
       void this.ctx.resume().catch(() => undefined);
+    }
+  }
+
+  /** Test hook: force the context suspended — the iOS condition
+   *  headless browsers cannot reproduce (their contexts start running). */
+  suspend() {
+    if (this.ctx && this.ctx.state === "running") {
+      void this.ctx.suspend().catch(() => undefined);
     }
   }
 
@@ -254,6 +332,7 @@ export class SoundtrackEngine {
       this.timer = null;
     }
     if (this.ctx) {
+      if (this.ctx === unlockedCtx) unlockedCtx = null;
       void this.ctx.close().catch(() => undefined);
       this.ctx = null;
     }
