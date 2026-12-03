@@ -52,11 +52,11 @@ function Kicker({ children }: { children: ReactNode }) {
   );
 }
 
-function Ghost({ children }: { children: ReactNode }) {
+function Ghost({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute -bottom-6 left-0 font-display text-[22vw] leading-none font-black tracking-tighter whitespace-nowrap text-white opacity-[0.07] select-none md:text-[11rem]"
+      className={`pointer-events-none absolute bottom-0 left-0 font-display leading-none font-black tracking-tighter whitespace-nowrap text-white opacity-[0.07] select-none ${className ?? "text-[22vw] md:text-[11rem]"}`}
     >
       {children}
     </div>
@@ -89,15 +89,17 @@ function SampleBadge() {
 }
 
 /**
- * The playful line on a recipient detail. Rank and count only, never the
- * person's name or any real detail, so the same lines fit any statement.
+ * The playful line on a recipient or merchant detail. Count only, never
+ * the person's name or any real detail, so the same lines fit any
+ * statement. The relationship line is earned: it only fires at 50+
+ * transfers, so a twice-sent-to name never gets it.
  */
-function recipientLine(rank: number, count: number): string {
-  if (rank === 1) return "You two are basically in a relationship now.";
-  if (count >= 100) return "That is not a transfer history, that is a subscription.";
+function recipientLine(count: number): string {
+  if (count >= 50) return "You two are basically in a relationship now.";
   if (count >= 20) return "You send money here so often it should be a standing order.";
   if (count >= 5) return "A regular. The bank knows this name by heart now.";
-  return "Not every day, but when it counts, it counts.";
+  if (count >= 2) return "A few times now. This one is sticking around.";
+  return "Just once, but once was enough to make the top 10.";
 }
 
 function recipientFooter(rank: number): string {
@@ -154,7 +156,7 @@ function RecipientsSlide({
         <Kicker>06 · Top 10 people you sent money to</Kicker>
         {isSample && <SampleBadge />}
       </div>
-      <div className="w-full max-w-lg space-y-2.5">
+      <div className="w-full max-w-lg min-h-0 space-y-2.5 overflow-y-auto">
         {stats.topRecipients.map((r, i) => {
           const max = stats.topRecipients[0]?.total ?? 1;
           return (
@@ -210,7 +212,9 @@ function RecipientsSlide({
           role="dialog"
           aria-label={`${detail.recipient.name}, rank ${detail.rank}`}
         >
-          <Ghost>{detail.recipient.name.split(" ")[0].toUpperCase()}</Ghost>
+          <Ghost className="text-[28vw] md:text-[12rem]">
+            {detail.recipient.name.split(" ")[0].toUpperCase()}
+          </Ghost>
           <div className="flex items-center justify-between gap-2">
             <Kicker>
               {String(detail.rank).padStart(2, "0")} · Top recipient
@@ -234,7 +238,7 @@ function RecipientsSlide({
             <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
               {detail.recipient.count} time{detail.recipient.count === 1 ? "" : "s"},{" "}
               {formatMoney(detail.recipient.total, currency)} in total.{" "}
-              {recipientLine(detail.rank, detail.recipient.count)}
+              {recipientLine(detail.recipient.count)}
             </p>
             <p className="mt-3 max-w-md text-lg leading-snug font-medium text-white/85">
               Biggest single send: {formatMoney(detail.recipient.biggest, currency)}.
@@ -517,8 +521,8 @@ export function buildSlides(stats?: BankStats): SlideDef[] {
                 {s.topMerchant.name}
               </h2>
               <p className="mt-4 max-w-md text-xl leading-snug font-medium text-white/90">
-                {s.topMerchant.count} times, {formatMoney(s.topMerchant.total, c)} in total. You
-                two are basically in a relationship now.
+                {s.topMerchant.count} times, {formatMoney(s.topMerchant.total, c)} in total.{" "}
+                {recipientLine(s.topMerchant.count)}
               </p>
             </div>
           ) : (

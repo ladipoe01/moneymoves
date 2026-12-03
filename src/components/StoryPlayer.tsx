@@ -225,8 +225,11 @@ export function StoryPlayer({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#07130D] text-white">
-      {/* Top bar: progress, sample badge, sound, theme, close */}
-      <div className="relative z-20 flex items-center gap-2 px-3 pt-3 md:px-5">
+      {/* Top bar: progress, sample badge, sound, theme, close.
+          shrink-0: this row must never collapse. (A tall slide once
+          squeezed the controls row below to its padding, clipping the
+          Tap for sound pill over the progress dots.) */}
+      <div className="relative z-20 flex shrink-0 items-center gap-2 px-3 pt-3 md:px-5">
         <div className="flex flex-1 gap-1.5">
           {slides.map((s, i) => (
             <button
@@ -287,8 +290,11 @@ export function StoryPlayer({
       </div>
 
       {/* Story controls: account switcher, year, currency — small, in the
-          story view itself, so the upload never stops at a review screen. */}
-      <div className="relative z-20 flex items-center gap-2 overflow-x-auto px-3 pt-2 md:px-5">
+          story view itself, so the upload never stops at a review screen.
+          shrink-0 for the same reason as the top bar: an overflow-x-auto
+          row has an automatic minimum size of zero, so without it a tall
+          slide squeezes this row flat. */}
+      <div className="relative z-20 flex shrink-0 items-center gap-2 overflow-x-auto px-3 pt-2 md:px-5">
         {/* The context is suspended and the story would play silent:
             one visible tap resumes it (a real gesture). */}
         {audioSuspended && (
@@ -347,8 +353,10 @@ export function StoryPlayer({
         </select>
       </div>
 
-      {/* Slide frame */}
-      <div className="relative mx-auto flex w-full max-w-3xl flex-1 items-center justify-center px-3 py-3 md:px-5">
+      {/* Slide frame. min-h-0 lets this flex child shrink below its
+          content's height instead of pushing the bottom bar off-screen
+          on a tall slide; the Top 10 list scrolls inside the slide. */}
+      <div className="relative mx-auto flex min-h-0 w-full max-w-3xl flex-1 items-center justify-center px-3 py-3 md:px-5">
         <div
           className="grain relative h-full max-h-[720px] w-full overflow-hidden rounded-3xl text-white shadow-2xl transition-colors duration-1000"
           style={{
@@ -444,7 +452,7 @@ export function StoryPlayer({
       )}
 
       {/* Bottom bar */}
-      <div className="relative z-20 flex items-center justify-between gap-3 px-4 pb-4 md:px-6">
+      <div className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-4 pb-4 md:px-6">
         <p className="font-mono text-[11px] font-bold tracking-widest uppercase text-white/60">
           {index + 1} / {slides.length} · {stats.grade.persona.name}
           {isSample ? " · Sample data" : ""}

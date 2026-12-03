@@ -286,7 +286,8 @@ with sync_playwright() as p:
     check("detail shows name", "Chidi Eze" in body)
     check("detail shows count and total", "2 times" in body and "₦150,000 in total" in body)
     check("detail shows biggest single", "Biggest single send: ₦120,000" in body)
-    check("detail rank 1 line", "basically in a relationship now" in body)
+    check("detail rank 1 line scales with count (2 transfers)",
+          "sticking around" in body and "basically in a relationship now" not in body)
     check("detail footer loyal spend", "YOUR MOST LOYAL SPEND" in body)
     check("detail keeps counter on Top 10 slide", "7 / 13" in page.inner_text("body"))
     page.screenshot(path=str(SHOTS / "story-recipients-detail-390.png"))
