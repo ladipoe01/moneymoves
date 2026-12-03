@@ -21,7 +21,7 @@ XLSX.utils.book_append_sheet(
   wb,
   XLSX.utils.aoa_to_sheet([
     ["Date", "Description", "Debit", "Credit", "Balance"],
-    [new Date(2026, 0, 5), "Wealth Interest Earned", null, 230, 6923],
+    [new Date(2026, 0, 5), "OWealth Interest Earned", null, 230, 6923],
     [new Date(2026, 0, 6), "Auto-save to Wealth Balance", 5000, null, 1923],
     [new Date(2026, 0, 7), "Withdrawal Payout Returned", null, 9000, 10923],
   ]),

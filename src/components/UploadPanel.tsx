@@ -255,6 +255,18 @@ export function UploadPanel({
                   {formatMoney(review.internal.in, currency)} in ·{" "}
                   {formatMoney(review.internal.out, currency)} out) — money moving between your
                   own accounts, not income or spending.
+                  {review.internal.reasons && review.internal.reasons.length > 0 && (
+                    <>
+                      {" "}
+                      {review.internal.reasons
+                        .map(
+                          (r) =>
+                            `${r.label}: ${r.count.toLocaleString()} (${formatMoney(r.in, currency)} in · ${formatMoney(r.out, currency)} out)`,
+                        )
+                        .join(" · ")}
+                      .
+                    </>
+                  )}
                 </p>
               )}
               {review.notes.map((n) => (
@@ -368,7 +380,12 @@ interface Review {
   totalIn: number;
   totalOut: number;
   net: number;
-  internal: { count: number; in: number; out: number } | null;
+  internal: {
+    count: number;
+    in: number;
+    out: number;
+    reasons?: { label: string; count: number; in: number; out: number }[];
+  } | null;
 }
 
 interface SheetOption {
@@ -402,15 +419,11 @@ function buildReview(result: ParseResult): Review {
     else totalOut += Math.abs(t.amount);
   }
   const notes = [...result.notes];
-  // The file has a title block but no holder name or number in it, so
+  // The file has a title block but no holder name in it, so
   // transfers to yourself may still be counted: say so, plainly.
-  if (
-    (result.headerRow ?? -1) > 0 &&
-    !preamble.holderName &&
-    !preamble.accountNumber
-  ) {
+  if ((result.headerRow ?? -1) > 0 && !preamble.holderName) {
     notes.push(
-      "We couldn't find your name or account number in this file, so transfers between your own accounts may still be counted — check the totals above.",
+      "We couldn't find your name in this file, so transfers between your own accounts may still be counted — check the totals above.",
     );
   }
   const years = yearsInTxns(txns);
@@ -426,7 +439,17 @@ function buildReview(result: ParseResult): Review {
     net: totalIn - totalOut,
     internal:
       split.internalCount > 0
-        ? { count: split.internalCount, in: split.internalIn, out: split.internalOut }
+        ? {
+            count: split.internalCount,
+            in: split.internalIn,
+            out: split.internalOut,
+            reasons: split.reasons.map((r) => ({
+              label: r.label,
+              count: r.count,
+              in: r.in,
+              out: r.out,
+            })),
+          }
         : null,
   };
 }

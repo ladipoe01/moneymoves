@@ -262,16 +262,16 @@ with sync_playwright() as p:
     # The path is never written into the repo: it names a real person.
     # Only row counts are asserted here — the amounts live in the
     # handoff, not in the repo. Raw totals and the savings sheet match
-    # the verified ground truth exactly; the wallet real totals are the
-    # build's (variant B) numbers — the stated ground truth differs
-    # (in -278,716.00, out +50,043.25) and is an open question for the
-    # parent, see the handoff.
+    # the verified ground truth exactly, and so do the wallet real
+    # totals under the corrected rule (keywords + party-segment
+    # first+last name + reference tail "frm/from {first}"): 8,381
+    # wallet rows, 6,306 set aside, 2,075 real; 9 real savings rows.
     real_file = os.environ.get("MM_REAL_FILE")
     if real_file:
         upload_file(page, real_file)
-        page.wait_for_selector("text=Found 2,054 transactions", timeout=30000)
+        page.wait_for_selector("text=Found 2,075 transactions", timeout=30000)
         check("real wallet review rows", True)
-        check("real wallet set-aside", "6,327 internal transfers set aside" in page.inner_text("body"))
+        check("real wallet set-aside", "6,306 internal transfers set aside" in page.inner_text("body"))
         page.click("text=Savings Account Transactions")
         time.sleep(0.5)
         page.wait_for_selector("text=Found 9 transactions", timeout=5000)

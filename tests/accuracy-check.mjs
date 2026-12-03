@@ -13,8 +13,11 @@
  *   outscored by the running-balance column
  * - two-sheet workbook: both transaction sheets parse, summary sheet
  *   does not count, per-sheet totals are right
- * - internal transfers: pocket / auto-save / own-name / own-number rows
- *   are set aside, family and strangers are not
+ * - internal transfers: pocket / auto-save keywords, transfers whose
+ *   party segment holds the holder's first AND last name (reordered
+ *   names included), and reference tails saying the money came FROM the
+ *   holder. Account numbers and bare phone numbers in narrations are
+ *   NOT self; namesakes who share only the surname are real.
  * - a DIFFERENT imaginary bank (NordBank: different header names,
  *   different column order, header on row 1, one Amount + Type column)
  *   parses on the same generic path
@@ -33,6 +36,7 @@ import { parseStatementCsv, parseStatementRows } from "../src/lib/csv.ts";
 import { workbookToSheets, workbookToRows } from "../src/lib/xlsx.ts";
 import {
   extractPreamble,
+  holderNameTokens,
   isInternalRow,
   splitInternal,
 } from "../src/lib/internal.ts";
@@ -88,7 +92,6 @@ check("opay-shaped raw out", totals(opay.rows).totalOut, 537500);
 // The first data row (the self-transfer) must survive the !ref bug.
 check("first data row present", opay.rows.some((r) => r.narration.includes("ADA BYRON LOVELACE") && r.amount === -292500), true);
 check("preamble name read", opay.preamble?.holderName, "ADA BYRON LOVELACE");
-check("preamble number read", opay.preamble?.accountNumber, "1234567890");
 const opaySplit = splitInternal(toTxns(opay.rows), opay.preamble ?? {}, (t) => t.narration, (t) => t.amount);
 check("opay-shaped internal count", opaySplit.internalCount, 4);
 check("opay-shaped internal in", opaySplit.internalIn, 317500);
@@ -165,20 +168,33 @@ const preamble = extractPreamble([
   ["Account Name", "ADA BYRON LOVELACE", "Account Number", "1234567890"],
 ]);
 check("preamble name", preamble.holderName, "ADA BYRON LOVELACE");
-check("preamble number", preamble.accountNumber, "1234567890");
+check("preamble has no account number field", preamble.accountNumber, undefined);
+check("holder tokens drop the middle name", JSON.stringify(holderNameTokens("ADA BYRON LOVELACE")), JSON.stringify({ first: "ada", last: "lovelace" }));
+check("holder tokens need two tokens", holderNameTokens("ADA"), null);
 const internalCases = [
   ["Withdrawal and Payment", true],
   ["Auto-save to Wealth Balance", true],
   ["Spend & Save Deposit", true],
   ["OWealth Interest Earned", true],
-  ["Transfer to ADA BYRON LOVELACE | TestPay", true], // full name
-  ["Transfer from ADA LOVELACE | TestBank", true], // first + last name
+  ["Transfer to ADA BYRON LOVELACE | TestPay", true], // full name in party
+  ["Transfer from ADA LOVELACE | TestBank", true], // first + last name in party
   ["Transfer to Ada Lovelace | TestPay", true], // case-insensitive
-  ["Transfer to Someone | 1234567890", true], // own account number
+  ["Transfer to LOVELACE, ADA BYRON | TestBank", true], // reordered name
+  ["Transfer to Ada Lovelace", true], // party with no reference tail
+  ["Transfer from Spenda | PalmPay | 888****060 | FRM Ada Lovelace okay", true], // tail: money FROM the holder
+  ["Transfer from Spenda | PalmPay | 888****060 | FRM Ada Lovelace", true], // tail: frm first + last
+  ["Transfer to Someone | 1234567890", false], // account number is the destination, not self
+  ["Transfer from Felicia Kelechi Onyesom | TestPay | 1234567890", false], // stranger naming the holder's number as destination: real income
+  ["Transfer from LOVELACE NAOMI AMARA | First Bank", false], // namesake: surname only, no first name
+  ["Transfer from OLANREWAJU MOSES LOVELACE | Zenith Bank", false], // surname only in party
+  ["Transfer to LOVELACE, John", false], // surname alone is not enough
+  ["Transfer from Naomi Amara | First Bank | 310****123 | to Ada Lovelace", false], // tail "to Ada": money TO the holder is income
+  ["Transfer from Adaeze Okafor | TestBank | to Ada Lovelace", false], // party is another person, tail is "to"
+  ["Transfer from Spenda | PalmPay | 888****060 | FRM Chidi Nwosu", false], // tail frm another name
   ["Transfer to Adaeze Okafor", false], // another person
   ["Transfer from Chidi Nwosu", false], // another person
-  ["Transfer to LOVELACE, John", false], // surname alone is not enough
   ["Airtime | 09012345678 | MTN", false], // phone only, no name
+  ["Airtime Purchase | 09012345678", false], // airtime for the holder's own number is real spending
   ["SHOPRITE LEKKI", false],
 ];
 for (const [narr, want] of internalCases) {
