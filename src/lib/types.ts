@@ -1,13 +1,10 @@
 /** Shared types for MoneyMoves — everything is computed client-side from
  *  the user's own bank statement. No statement data ever leaves the browser. */
 
-export type CurrencyCode = "NGN" | "USD" | "EUR" | "GBP";
+export type CurrencyCode = "NGN";
 
 export const CURRENCIES: { code: CurrencyCode; symbol: string; label: string }[] = [
   { code: "NGN", symbol: "₦", label: "Naira (₦)" },
-  { code: "USD", symbol: "$", label: "US Dollar ($)" },
-  { code: "EUR", symbol: "€", label: "Euro (€)" },
-  { code: "GBP", symbol: "£", label: "British Pound (£)" },
 ];
 
 export function currencySymbol(code: CurrencyCode): string {
